@@ -169,6 +169,28 @@ jobs:
         if: runner.os == 'Windows'
         run: node --test mcp/test/integration.test.mjs mcp/test/maintenance-integration.test.mjs
 
+  mcp-sdk-compat:
+    # 用官方 MCP TypeScript 客户端 SDK（v2，2026-07-28 协议）连真实 server.mjs，
+    # 旧握手与自动协商各跑一遍。SDK 只是测试依赖，锁在 mcp/test/sdk-compat/package-lock.json，
+    # server 本身仍零依赖。SDK v2 要求 Node 20+，所以只在 Node 22 上跑。
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: 安装测试依赖（锁定版本）
+        working-directory: mcp/test/sdk-compat
+        run: npm ci --no-audit --no-fund
+      - name: 官方 SDK 兼容测试（旧握手 + 自动协商）
+        working-directory: mcp/test/sdk-compat
+        run: node --test sdk-compat.test.mjs
+
   mcp-minimum-node:
     # package.json 声明 engines >=18，这里用声明的最低版本跑一遍单元测试，
     # 避免“声明支持 18、CI 只验证 22”。真实地图集成测试仍只在 Windows + Node 22 跑。

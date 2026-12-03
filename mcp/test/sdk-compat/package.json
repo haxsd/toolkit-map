@@ -1,0 +1,14 @@
+{
+  "name": "toolkit-map-mcp-sdk-compat",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Regression test only: connect the official MCP TypeScript client SDK to mcp/server.mjs. The server itself stays dependency-free.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test sdk-compat.test.mjs"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "2.4.0"
+  },
+  "license": "MIT"
+}

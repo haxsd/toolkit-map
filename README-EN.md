@@ -59,7 +59,7 @@ toolkit doctor -Project $project -Json          # read-only diagnosis
 toolkit find git -Project $project              # read-only lookup
 ```
 
-Existing installs: [upgrade steps](docs/agent-integration.md#升级与刷新规则). No Git or prefer a ZIP: [ZIP route](docs/agent-integration.md#没有-git-时从-zip-接入). MCP clients can call the map directly; configuration, protocol and acceptance are in [MCP access](docs/mcp.md), and rule locations/templates in [agent integration](docs/agent-integration.md).
+Existing installs: [upgrade steps](docs/agent-integration.md#升级与刷新规则). No Git or prefer a ZIP: [ZIP route](docs/agent-integration.md#没有-git-时从-zip-接入). MCP clients can call the map directly; configuration, protocol and acceptance are in [MCP access](docs/mcp.md), and rule locations/templates in [agent integration](docs/agent-integration.md). Claude Code can install the clone as a local plugin that loads the skill and the MCP server together: `claude plugin marketplace add <clone dir>`, then `claude plugin install toolkit-map@toolkit-map`; see [Claude Code plugin](docs/mcp.md#claude-code-插件).
 
 ## Safety boundaries
 
@@ -78,6 +78,8 @@ Existing installs: [upgrade steps](docs/agent-integration.md#升级与刷新规�
 - **Will it pick the latest version when the project has no declaration?** No. The order is `-Version` > project declarations > parent/global declarations > the system default on `PATH`. If `PATH` has Node 16, `find node` returns 16; write a declaration or pass `-Version` when you need another version.
 - **Does it move tools or change `PATH`?** No. Existing copies stay where they are; `install` is a separate, explicit action.
 - **Is mise required?** No. Discovery, registration and lookup work without mise; use it when the project needs a full manager environment.
+- **How is this different from `mise mcp` or `proto mcp`?** Those servers only see and install the versions their own manager handles. toolkit-map looks up copies already on the machine (including ones no version manager owns), read-only, and returns a verified absolute path that matches the project declaration; it does not install. You can connect both; see the [comparison](docs/reference.md#与-mise-mcpproto-mcp-的关系).
+- **Is Volta still supported?** Volta shims and install directories are still recognized. Upstream Volta has declared itself unmaintained and recommends migrating to mise, so toolkit-map adds no new Volta-specific support.
 - **Can I undo it?** Yes — remove the integration rules, MCP config entries and skill links while keeping existing tools; see [uninstall](docs/uninstall.md).
 
 ## Contributing and license

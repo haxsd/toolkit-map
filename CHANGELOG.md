@@ -1,5 +1,11 @@
 # 更新记录
 
+## Unreleased
+
+- MCP：2026-07-28 会话的 `tools/list` 结果补上规范要求的 `ttlMs`（3600000）与 `cacheScope: "public"`，修复官方 TypeScript 客户端 SDK v2 自动协商时拒绝工具列表的问题；旧会话结果不变。新增 `mcp/test/sdk-compat` 回归测试与 CI job `mcp-sdk-compat`，用官方 SDK 以旧握手和自动协商两种方式连接真实服务器。
+- 新增 Claude Code 插件清单 `.claude-plugin/plugin.json` 与只含本插件的本地目录 `.claude-plugin/marketplace.json`：从本机克隆安装后技能与 MCP 一起加载，MCP 入口使用 `${CLAUDE_PLUGIN_ROOT}`，不写本机绝对路径。未发布到任何公开插件市场。`check-contract` 校验插件版本与 `VERSION` 一致。
+- 文档：参考手册与 README 补充与 `mise mcp`、`proto mcp` 的区别和并用方式；注明 Volta 上游已停止维护；技能目录补充 Claude Code 的 `~/.claude/skills`；卸载指南补充插件卸载。
+
 ## v2.1.0 — agent 按策略自动维护地图
 
 - `find` 新增 `maintenance`：地图年龄、待验证或变化的候选、`required` / `recommended`、建议动作与 `autoAllowed`。`find` 仍不执行候选、不写地图。

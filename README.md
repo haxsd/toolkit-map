@@ -59,7 +59,7 @@ toolkit doctor -Project $project -Json          # 只读诊断
 toolkit find git -Project $project              # 只读查询
 ```
 
-已有安装见[升级步骤](docs/agent-integration.md#升级与刷新规则)；没有 Git 或希望下载 ZIP 时走 [ZIP 接入](docs/agent-integration.md#没有-git-时从-zip-接入)。MCP 客户端可以直接调用地图工具，配置、协议与验收见 [MCP 接入](docs/mcp.md)；规则位置、模板与生效验收见 [agent 接入](docs/agent-integration.md)。
+已有安装见[升级步骤](docs/agent-integration.md#升级与刷新规则)；没有 Git 或希望下载 ZIP 时走 [ZIP 接入](docs/agent-integration.md#没有-git-时从-zip-接入)。MCP 客户端可以直接调用地图工具，配置、协议与验收见 [MCP 接入](docs/mcp.md)；规则位置、模板与生效验收见 [agent 接入](docs/agent-integration.md)。Claude Code 可以把克隆目录装成本地插件，技能和 MCP 一起加载：`claude plugin marketplace add <克隆目录>` 后 `claude plugin install toolkit-map@toolkit-map`，见 [Claude Code 插件](docs/mcp.md#claude-code-插件)。
 
 ## 安全边界
 
@@ -78,6 +78,8 @@ toolkit find git -Project $project              # 只读查询
 - **没有项目声明时会选最新版吗？** 不会。顺序是 `-Version` > 项目声明 > 父目录/全局声明 > 系统默认；PATH 上是 Node 16 就返回 16，要特定版本请写声明或传 `-Version`。
 - **会搬走工具或改 PATH 吗？** 不会；已有副本留在原处，`install` 是单独的明确操作。
 - **必须用 mise 吗？** 不用；没有 mise 也能发现、登记和查询，需要完整管理器环境时再用。
+- **和 `mise mcp`、`proto mcp` 有什么区别？** 它们只看、只装自己管理的版本；toolkit-map 只读查找本机已有的副本（包括没被版本管理器接管的），按项目声明返回已验证的绝对路径，不安装。两者可以同时接入，见[对比](docs/reference.md#与-mise-mcpproto-mcp-的关系)。
+- **还支持 Volta 吗？** 仍能识别 Volta 的 shim 与安装目录；Volta 上游已声明不再维护并建议迁移到 mise，toolkit-map 不再为它新增适配。
 - **能撤销吗？** 可以移除接入规则、MCP 配置与技能链接，保留已有工具，见[撤销与卸载](docs/uninstall.md)。
 
 ## 贡献与许可

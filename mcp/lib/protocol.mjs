@@ -9,6 +9,10 @@ import {
   findTool
 } from './tools.mjs';
 
+// The tool list is static for a given server build and carries no per-user data,
+// so any client or intermediary may cache it for an hour.
+const TOOLS_LIST_CACHE = Object.freeze({ ttlMs: 3600000, cacheScope: 'public' });
+
 const MAX_TOOL_LENGTH = 64;
 const MAX_PATH_LENGTH = 4096;
 const MAX_VERSION_LENGTH = 128;
@@ -357,8 +361,7 @@ export function createProtocolHandler({
             capabilities: { tools: {} },
             _meta: { 'io.modelcontextprotocol/serverInfo': modernServerInfo() },
             instructions: INSTRUCTIONS,
-            ttlMs: 3600000,
-            cacheScope: 'public'
+            ...TOOLS_LIST_CACHE
           }, true);
         }
 
@@ -369,10 +372,10 @@ export function createProtocolHandler({
 
         case 'tools/list': {
           const modern = assertSupportedModern(message);
-          if (params?.cursor) {
-            return resultResponse(id, { tools: [] }, modern);
-          }
-          return resultResponse(id, { tools: TOOLS }, modern);
+          const tools = params?.cursor ? [] : TOOLS;
+          // 2026-07-28 makes tools/list a CacheableResult: ttlMs and cacheScope are
+          // required there. Legacy (initialize-era) responses stay unchanged.
+          return resultResponse(id, modern ? { tools, ...TOOLS_LIST_CACHE } : { tools }, modern);
         }
 
         case 'tools/call': {

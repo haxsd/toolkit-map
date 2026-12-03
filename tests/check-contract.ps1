@@ -64,6 +64,17 @@ $version = ([IO.File]::ReadAllText((Join-Path $repoRoot 'VERSION'), [Text.Encodi
 $package = [IO.File]::ReadAllText((Join-Path (Join-Path $repoRoot 'mcp') 'package.json'), [Text.Encoding]::UTF8) | ConvertFrom-Json
 Check "VERSION 已进入 2.x（当前：$version）" ($version -match '^2\.\d+\.\d+$')
 Check 'mcp/package.json 与 VERSION 一致' ($package.version -eq $version) "package：$($package.version)"
+# Claude Code 插件清单：version 决定插件更新，必须跟 VERSION 走；MCP 入口必须用
+# ${CLAUDE_PLUGIN_ROOT} 引用仓库内的 server.mjs，不能写死本机路径。
+$pluginDir = Join-Path $repoRoot '.claude-plugin'
+$plugin = [IO.File]::ReadAllText((Join-Path $pluginDir 'plugin.json'), [Text.Encoding]::UTF8) | ConvertFrom-Json
+$marketplace = [IO.File]::ReadAllText((Join-Path $pluginDir 'marketplace.json'), [Text.Encoding]::UTF8) | ConvertFrom-Json
+Check '.claude-plugin/plugin.json 与 VERSION 一致' ($plugin.version -eq $version) "plugin：$($plugin.version)"
+Check '插件名与 SKILL.md 的 name 一致（toolkit-map）' ($plugin.name -eq 'toolkit-map')
+Check '插件技能指向仓库根目录的 SKILL.md' (@($plugin.skills) -contains '.')
+$pluginServer = $plugin.mcpServers.'toolkit-map'
+Check '插件 MCP 入口用 ${CLAUDE_PLUGIN_ROOT}/mcp/server.mjs' ($pluginServer -and @($pluginServer.args) -contains '${CLAUDE_PLUGIN_ROOT}/mcp/server.mjs')
+Check '本地插件目录只列出仓库根目录这一个插件' (@($marketplace.plugins).Count -eq 1 -and $marketplace.plugins[0].source -eq '.' -and $marketplace.plugins[0].name -eq $plugin.name)
 
 $required = @($resultSchema.required)
 foreach ($field in @('schemaVersion', 'action', 'ok', 'status')) {

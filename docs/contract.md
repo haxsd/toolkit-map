@@ -101,6 +101,7 @@
 - 当前查询工具只读，不暴露 `install`；`add` / `scan` / `update` 只通过下列维护工具提供；
 - 维护工具（`toolkit_scan` / `toolkit_update` / `toolkit_add`）默认返回 `planned` 预览，只有 `confirm:true` 才请求执行。`confirm:true` 不代表真人授权，客户端必须向用户确认；执行会探测本机候选程序，必须取得明确人工授权；服务端不自动安装或改 PATH；
 - 支持旧会话 `initialize`（2024-11-05 至 2025-11-25）与 2026-07-28 的 `server/discover`；新增协议版本属于 minor，移除属于 major；
+- 2026-07-28 会话的 `tools/list` 结果带 `ttlMs` 与 `cacheScope`（规范要求）；旧会话结果只有 `tools`；
 - stdout 只输出 JSON-RPC；新增工具属于 minor，删除或改参数属于 major。
 
 维护工具契约：
@@ -129,6 +130,7 @@
 ## 6. 验证方式
 
 - `tests/check-contract.ps1`：静态检查状态枚举、脚本字面量、schema 文档与契约文档是否漂移；
+- `mcp/test/sdk-compat/`：用官方 MCP TypeScript 客户端 SDK v2（版本锁在 `package-lock.json`）以旧握手与自动协商两种方式连接真实 `server.mjs`；
 - `mcp/test/contract.test.mjs`：在 Windows 上用临时地图跑真实 `map.ps1`，用 schema 校验 `help` / `add` / `find` / `status` / `doctor` / `setup -WhatIf` 与 map.json；
 - CI 在 Windows PowerShell 5.1/7、Linux PowerShell 7 与 Node 22 上运行相应检查。
 

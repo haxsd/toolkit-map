@@ -45,7 +45,8 @@ census-text.tsv 与 census-data.tsv 是两个扫描内核的唯一数据来源�
 | tests/check-sh-vars.sh | .sh 里 `$VAR` 后不能紧跟非 ASCII 字符（bash 3.2 兼容） |
 | tests/scan-baseline.ps1 | 用临时地图在真实机器上跑 scan，打印首扫墙钟时间与进程启动次数；每个宿主冷启动两轮只计第二轮（CI 的 windows-baseline job，先 PS7 后 PS5.1，只量不判） |
 | mcp/test | MCP 协议协商、工具参数、维护操作的预览与授权边界、运行器超时/BOM、stdio 无日志污染与配置生成；Windows 用临时地图跑真实 `map.ps1` 与端到端调用（CI Node 18/22，Windows / Ubuntu） |
-| tests/check-contract.ps1 | 状态枚举、脚本字面量、schema 与 `docs/contract.md` 的一致性；VERSION 与 package 版本同步（跨平台） |
+| tests/check-contract.ps1 | 状态枚举、脚本字面量、schema 与 `docs/contract.md` 的一致性；VERSION 与 `mcp/package.json`、`.claude-plugin/plugin.json` 版本同步，插件 MCP 入口使用 `${CLAUDE_PLUGIN_ROOT}`（跨平台） |
+| mcp/test/sdk-compat | 官方 MCP TypeScript 客户端 SDK v2 连接真实 `server.mjs`：旧握手与 2026-07-28 自动协商下都能列出工具、调用维护预览。SDK 只是测试依赖，先在该目录 `npm ci` 再 `node --test sdk-compat.test.mjs`；需要 Node 20+（CI 的 mcp-sdk-compat job，Windows / Ubuntu） |
 | tests/records-guard.ps1 | 检查公开树是否混入内部计划、交接、审查或真实环境资料；当前树必须干净（跨平台） |
 | tests/doctor-bundle.ps1 | `doctor -Bundle` 的摘要字段、无地图/有地图两种情况，并断言不包含候选与 PATH 快照 |
 | tests/quickstart-write.ps1 | 用假 Node 与临时地图跑 `quickstart -Mcp -WriteMcp`，检查 Cursor/Claude 配置写入、已有服务器保留、备份与 `-WhatIf` 不写 |
@@ -72,7 +73,7 @@ census-text.tsv 与 census-data.tsv 是两个扫描内核的唯一数据来源�
 
 ## 发布
 
-1. 开发时修改根目录 `VERSION`（help 自动读取），并在 CHANGELOG 对应版本标明“未发布”；文档稳定标签继续指向最近已发布版本。准备发布时移除“未发布”标记，更新稳定标签和开发版提示，并审定 `docs/releases/vX.Y.Z.md`（UTF-8，workflow 直接用它）。
+1. 开发时修改根目录 `VERSION`（help 自动读取），同步 `mcp/package.json` 与 `.claude-plugin/plugin.json` 的 `version`，并在 CHANGELOG 对应版本标明“未发布”；文档稳定标签继续指向最近已发布版本。准备发布时移除“未发布”标记，更新稳定标签和开发版提示，并审定 `docs/releases/vX.Y.Z.md`（UTF-8，workflow 直接用它）。
 2. 全套检查与两个宿主的契约测试通过。
 3. 推送分支，PR CI 通过后合并 main。
 4. 从合并提交创建并推送版本标签 `vX.Y.Z`；`.github/workflows/release.yml` 会校验标签与 `VERSION` 一致、跑 MCP 测试与 `tests/release-gate.ps1` 完整回归，再用 `scripts/build-release.ps1` 生成运行时 ZIP 与 SHA256 并创建 GitHub Release。门禁失败时不发布。

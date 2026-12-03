@@ -119,6 +119,25 @@ test('tools/list keeps the read-only tools and adds maintenance tools in both er
   assert.equal(modern.result.resultType, 'complete');
 });
 
+test('modern tools/list is a CacheableResult; legacy tools/list stays unchanged', async () => {
+  const { handler } = createHarness();
+  const legacy = await handler.handle(legacyRequest(1, 'tools/list'));
+  const modern = await handler.handle(modernRequest(2, 'tools/list'));
+  const modernPage = await handler.handle(modernRequest(3, 'tools/list', { cursor: 'next' }));
+
+  // 2026-07-28 requires ttlMs and cacheScope on tools/list; the official v2
+  // client SDK rejects the result without them.
+  for (const result of [modern.result, modernPage.result]) {
+    assert.equal(typeof result.ttlMs, 'number');
+    assert.ok(Number.isInteger(result.ttlMs) && result.ttlMs > 0);
+    assert.ok(['public', 'private'].includes(result.cacheScope));
+  }
+  assert.deepEqual(modernPage.result.tools, []);
+  assert.equal(legacy.result.ttlMs, undefined);
+  assert.equal(legacy.result.cacheScope, undefined);
+  assert.deepEqual(Object.keys(legacy.result), ['tools']);
+});
+
 test('toolkit_find forwards explicit project and version', async () => {
   const { handler, calls } = createHarness({
     schemaVersion: 2,

@@ -38,6 +38,7 @@ MCP 配置不在规则文件里，卸载时要单独清理。原则相同：**�
 - **Cursor 项目** `<项目>/.cursor/mcp.json`：删除 `mcpServers.toolkit-map` 属性，保留 `mcpServers` 下的其他条目。删完用 JSON 校验器确认文件仍是对象。
 - **Cursor 全局** `~/.cursor/mcp.json`：同上。quickstart 生成的备份是 `mcp.json.toolkit-map-*.bak`，确认新文件无误后再决定是否删除备份。
 - **Claude Code**：优先用客户端命令 `claude mcp remove toolkit-map`；没有该命令时，在项目 `.mcp.json` 或用户级配置里删除 `toolkit-map` 条目，保留其他服务器。
+- **Claude Code 插件**：按插件方式安装的，执行 `claude plugin uninstall toolkit-map@toolkit-map`，再用 `claude plugin marketplace remove toolkit-map` 移除本地插件目录；克隆目录本身不会被删除。
 - **Codex** `~/.codex/config.toml`：删除整个 `[mcp_servers.toolkit-map]` 段，包括 `command`、`args` 和可选的 `env` 行。不要只删一行留下孤立键；也不要保留重复表。
 - **团队仓库**：如果 `.cursor/mcp.json` / `.mcp.json` 曾被提交，删除条目后一并提交这次清理，并提醒团队不要提交本机绝对路径。
 
