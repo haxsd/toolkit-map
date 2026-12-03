@@ -16,6 +16,25 @@
 
 > toolkit-map 不替代 mise / asdf：它补齐"项目要求 → 本机哪个副本 → 绝对路径"这一链，安装仍交给版本管理器，或在明确需要时执行一次 `install`。
 
+### 与 mise mcp、proto mcp 的关系
+
+mise 和 proto 都自带 stdio MCP 服务器，agent 可以直接问它们：
+
+- [`mise mcp`](https://mise.jdx.dev/mcp.html)：资源 `mise://tools` 列出项目激活的版本、请求的版本、安装路径、是否已安装和来自哪个配置文件（`?include_inactive=true` 时加上其他已装版本），另有 `mise://tasks`、`mise://env`、`mise://config`；工具 `list_commands`、`run_task`、`install_tool`。读取资源会求值项目的环境配置，`mise://env` 返回的是真实环境变量值，可能含密钥；未信任的项目可用 `MISE_SAFE=1`。
+- [`proto mcp`](https://moonrepo.dev/docs/proto/commands/mcp)：工具 `install_tool`、`uninstall_tool`、`list_tool_versions`、`get_config`；资源 `proto://config`、`proto://env`、`proto://tools`。
+
+| | mise mcp / proto mcp | toolkit-map |
+|---|---|---|
+| 看哪些副本 | 各自管理（安装）的工具 | PATH、工具仓库、mise 安装目录、手工登记，含没被版本管理器接管的副本 |
+| 能否安装 | 能（`install_tool`） | MCP 不提供安装；`install` 只在命令行单独、明确执行 |
+| 返回什么 | 管理器视角的版本与安装路径 | 按项目声明选出的、已验证的绝对路径；没有满足要求的副本时返回 `version_mismatch` |
+
+两者可以同时接入：运行版本敏感命令前先 `toolkit_find`；返回 `version_mismatch` 时把缺口报告给用户，由用户决定是否用 mise / proto 安装。toolkit-map 的扫描本身也会读取 mise 的安装目录。
+
+### Volta
+
+Volta 官方 [README](https://github.com/volta-cli/volta) 已声明项目不再维护，现有功能预计继续可用，但不再修复新系统或生态变化带来的问题，并建议迁移到 mise。toolkit-map 仍识别 Volta 的 shim 与安装目录，已有 Volta 环境照常可查；不再为它新增适配。
+
 ## 示例
 
 假设 PATH 上是 Node 16，机器另有 Node 22，项目声明需要 Node 22：

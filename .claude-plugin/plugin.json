@@ -1,0 +1,21 @@
+{
+  "name": "toolkit-map",
+  "displayName": "toolkit-map",
+  "version": "2.1.0",
+  "description": "Windows 本机工具发现与版本选择：调用 node、python、git 等之前先查询满足项目要求、已验证的绝对路径。查询只读，不安装、不改 PATH。",
+  "author": {
+    "name": "haxsd",
+    "url": "https://github.com/haxsd"
+  },
+  "homepage": "https://github.com/haxsd/toolkit-map",
+  "repository": "https://github.com/haxsd/toolkit-map",
+  "license": "MIT",
+  "keywords": ["toolchain", "version", "windows", "mcp", "powershell"],
+  "skills": ["."],
+  "mcpServers": {
+    "toolkit-map": {
+      "command": "node",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/mcp/server.mjs"]
+    }
+  }
+}

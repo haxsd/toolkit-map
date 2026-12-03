@@ -92,6 +92,8 @@ claude mcp add --transport stdio toolkit-map -- "D:\tools\node22\node.exe" "D:\t
 
 需要时用 `claude mcp list` 确认连接。
 
+也可以把整个克隆目录当成 Claude Code 插件安装，技能与 MCP 服务器一起加载，不用手写本机路径，见 [Claude Code 插件](#claude-code-插件)。
+
 ### Codex
 
 用 `--print-config codex` 的输出**替换** `~/.codex/config.toml` 里已有的 `[mcp_servers.toolkit-map]` 整段（连同它的 `env` 行），不要再次追加。重复的 TOML 表会让客户端报错，或被后一段静默覆盖：
@@ -175,6 +177,7 @@ MCP 还提供三个显式维护工具，让客户端在用户授权下维护地�
 - **旧会话**：`initialize` 握手，支持 `2024-11-05`、`2025-03-26`、`2025-06-18`、`2025-11-25`；客户端请求哪个受支持版本就回哪个。
 - **新会话**：`2026-07-28` 的 `server/discover` 与每请求 `_meta` 模型；不支持的现代版本返回 `-32022` 并列出 `2026-07-28`。
 - 传输：stdio，单行一个 JSON-RPC 消息；stdout 只输出协议消息，诊断走 stderr。
+- 新会话的 `tools/list` 结果带 `ttlMs`（3600000）与 `cacheScope: "public"`，这是 2026-07-28 对可缓存列表结果的要求；工具列表随服务器版本固定、不含用户数据，所以允许公开缓存一小时。缺了这两个字段时，官方 TypeScript 客户端 SDK v2 在自动协商模式下会拒绝结果。旧会话的 `tools/list` 不带这两个字段，保持原样。
 - 服务器不主动向客户端发请求，也不声明 resources / prompts。
 
 ## 安全边界
@@ -187,6 +190,30 @@ MCP 还提供三个显式维护工具，让客户端在用户授权下维护地�
 - `confirm:true` 只是执行请求，不是真人授权证明；维护工具必须在客户端确认后才执行。
 
 MCP 只降低“模型忘记查地图”的概率，不能强制模型遵守。项目里仍建议保留一条简短规则：**运行版本敏感命令前先调用 `toolkit_find`**。规则与 MCP 可以同时存在。
+
+## Claude Code 插件
+
+仓库根目录同时是一个 Claude Code 插件（`.claude-plugin/plugin.json`）和一个只含它自己的本地插件目录（`.claude-plugin/marketplace.json`）。插件把根目录的 `SKILL.md` 作为技能，并用 `${CLAUDE_PLUGIN_ROOT}/mcp/server.mjs` 启动 MCP 服务器，所以配置里没有本机绝对路径。它没有发布到任何公开插件市场或 MCP Registry，只能从本机克隆安装。
+
+前提：Windows 上已按 [README](../README.md#快速开始) 克隆本仓库并建好地图；Claude Code 能在 PATH 上找到 Node.js 18+（插件用 `node` 启动服务器，不经过 `quickstart` 的地图查找）。
+
+```powershell
+$d = Join-Path $env:USERPROFILE 'Projects\toolkit-map'   # 你的克隆目录
+claude plugin marketplace add $d
+claude plugin install toolkit-map@toolkit-map
+claude plugin list        # 应看到 toolkit-map@toolkit-map，Read from 指向克隆目录
+claude mcp list           # 应看到 plugin:toolkit-map:toolkit-map … Connected
+```
+
+在会话里也可以用 `/plugin marketplace add <克隆目录>` 与 `/plugin install toolkit-map@toolkit-map` 完成同样的步骤。只想临时试用时，用 `claude --plugin-dir <克隆目录>` 启动，不写入设置。
+
+- 从本机路径添加的插件目录直接读取克隆目录，`git pull` 或切换标签后重启 Claude Code 即生效。
+- 插件只提供技能与 MCP，不写项目规则文件；需要规则回退时仍按 [agent 接入指南](agent-integration.md) 运行 `setup`。
+- 已经把技能联接到 `~/.claude/skills/toolkit-map` 时，二选一，避免同一个技能加载两份。
+- 地图位置不变：服务器按 `TOOLKIT_MAP_FILE`、`TOOLKIT_MAP`、用户目录默认地图的顺序确定；项目目录缺省时用 Claude Code 注入的 `CLAUDE_PROJECT_DIR`。
+- 撤销：`claude plugin uninstall toolkit-map@toolkit-map`，再 `claude plugin marketplace remove toolkit-map`，见[撤销与卸载](uninstall.md#2-移除-mcp-配置)。
+
+修改插件清单后可在仓库根目录运行 `claude plugin validate .` 本地校验；`tests/check-contract.ps1` 会检查清单版本与 `VERSION` 一致、MCP 入口使用 `${CLAUDE_PLUGIN_ROOT}`。
 
 ## 故障排查
 

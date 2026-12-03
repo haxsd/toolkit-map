@@ -175,7 +175,7 @@ New-Item -ItemType Directory -Force -Path $skillParent | Out-Null
 New-Item -ItemType Junction -Path (Join-Path $skillParent 'toolkit-map') -Target $installDir
 ```
 
-已有同名目录/联接不要覆盖；先查看其来源。Cursor 可用 `~/.cursor/skills`，不同前端的发现方式以其支持为准。撤销见[卸载指南](uninstall.md)。
+已有同名目录/联接不要覆盖；先查看其来源。Codex 读 `~/.agents/skills`；Claude Code 的个人技能目录是 `~/.claude/skills`（把上面的 `$skillParent` 换成 `Join-Path $env:USERPROFILE '.claude\skills'`）；Cursor 可用 `~/.cursor/skills`，其他前端的发现方式以其支持为准。Claude Code 也可以改用[插件安装](mcp.md#claude-code-插件)，技能与 MCP 一起加载，两种方式二选一。撤销见[卸载指南](uninstall.md)。
 
 ## 没有 Git 时从 ZIP 接入
 

@@ -1,0 +1,15 @@
+{
+  "name": "toolkit-map",
+  "description": "toolkit-map 仓库自带的本地插件目录，只用于从本机克隆安装；不是公开插件市场。",
+  "owner": {
+    "name": "haxsd",
+    "url": "https://github.com/haxsd"
+  },
+  "plugins": [
+    {
+      "name": "toolkit-map",
+      "source": ".",
+      "description": "Windows 本机工具发现与版本选择：技能说明 + MCP 查询与维护工具。"
+    }
+  ]
+}
