@@ -163,8 +163,8 @@ MCP 还提供显式维护工具（默认只预览，`confirm:true` 才请求执�
 ```jsonc
 {
   "schemaVersion": 2,
-  "scannedAt": "2026-09-30T10:00:00+08:00",
-  "updatedAt": "2026-09-30T10:05:00+08:00",
+  "scannedAt": "2026-09-30T10:00:00+09:00",
+  "updatedAt": "2026-09-30T10:05:00+09:00",
   "warehouse": "C:\\Users\\<用户>\\toolchains",
   "pathSnapshot": "扫描时的 PATH",
   "tools": {
