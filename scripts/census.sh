@@ -112,10 +112,19 @@ T() {
     $1 == k           { consider(2, $3); next }
     END { if (best_rank < 3) print best }' "$TEXT_FILE")"
   [ -n "$s" ] || s="$key"
-  local kv k2 v2 pat
+  local kv k2 v2 pat out
   for kv in "$@"; do
     k2="${kv%%=*}"; v2="${kv#*=}"; pat="{$k2}"
-    s="${s//$pat/$v2}"
+    # 用逐次截断代替 ${s//pat/value}：后者在不同 bash 版本下对替换值里的
+    # 反斜杠与 & 展开规则不一致（bash 5.2 之前会把字面 \\ 与 \& 写进输出），
+    # 而这里只需要"首次出现即替换"，截断写法对所有版本行为一致，也不会
+    # 在替换值本身含 {占位符} 时被反复展开。
+    out=""
+    while [ "${s#*"$pat"}" != "$s" ]; do
+      out="${out}${s%%"$pat"*}${v2}"
+      s="${s#*"$pat"}"
+    done
+    s="${out}${s}"
   done
   printf '%s' "$s"
 }
@@ -276,12 +285,12 @@ run_with_timeout() {
   probe_safe "$resolved" || return 1
   timeout_cmd="$(command -v timeout 2>/dev/null || true)"
   if [ -n "$timeout_cmd" ] && probe_safe "$timeout_cmd"; then
-    MISE_AUTO_UPDATE=0 "$timeout_cmd" "$secs" "$@" 2>/dev/null
+    MISE_AUTO_INSTALL=0 MISE_NOT_FOUND_AUTO_INSTALL=0 MISE_AUTO_UPDATE=0 "$timeout_cmd" "$secs" "$@" 2>/dev/null
     return $?
   fi
   local out_file pid wd rc
   out_file="$(mktemp "${TMPDIR:-/tmp}/census-cmd-XXXXXX")" || return 1
-  MISE_AUTO_UPDATE=0 "$@" >"$out_file" 2>/dev/null &
+  MISE_AUTO_INSTALL=0 MISE_NOT_FOUND_AUTO_INSTALL=0 MISE_AUTO_UPDATE=0 "$@" >"$out_file" 2>/dev/null &
   pid=$!
   ( sleep "$secs"; kill "$pid" 2>/dev/null ) >/dev/null 2>&1 &
   wd=$!

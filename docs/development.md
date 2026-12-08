@@ -7,15 +7,17 @@
 | scripts/map.ps1 | 命令入口、安装与 JSON 结果 |
 | scripts/map-core.ps1 | 候选、验证、存储、锁、项目选择、setup/doctor |
 | scripts/toolkit-common.ps1 | 地图和 Windows 扫描内核共享的护栏、声明读取 |
-| scripts/tools.json | 命令别名、安装位置提示、探测参数、portable 配方 |
+| scripts/tools.json | 命令别名、安装位置提示、探测参数、portable 配方与 v2 统一分类规则（`classification`：供 PS 与 `core/` 共用） |
 | scripts/census.ps1 / census.sh | Windows / Unix 扫描内核 |
 | scripts/census-text.tsv | 两个扫描内核共用的中英文案（key、lang、text），必须与脚本同目录 |
 | scripts/census-data.tsv | 两个扫描内核共用的扫描数据（kind、os、value）：探测相对路径、候选根目录、解析命令表、约定命令名；os 为 win（census.ps1）/ unix（census.sh）/ all，必须与脚本同目录 |
 | scripts/bootstrap.ps1 / bootstrap.sh | 可选的 mise 环境配置，会修改机器 |
-| scripts/quickstart.ps1 | 项目接入：执行 setup，按需查找 Node 18+；`-Mcp` 打印配置，`-WriteMcp` 写入项目级 Cursor/Claude 配置（备份并保留其他服务器）；`-WhatIf` 只预览 |
-| scripts/build-release.ps1 | 从 HEAD 构建运行时 ZIP（剥离测试/CI）并生成 SHA256；发布 workflow 复用同一脚本 |
+| scripts/quickstart.ps1 | 项目接入：执行 setup，按需查找 Node 18+；`-Mcp` 打印配置，`-WriteMcp` 写入 Cursor/Claude 项目级配置及 Codex 全局配置（`-McpClient cursor\|claude\|codex\|both\|all`，备份并安全整段替换，保留其他服务器）；`-WhatIf` 只预览 |
+| scripts/build-release.ps1 | 从 HEAD 构建运行时 ZIP（剥离测试/CI，包含 `core/`、`bin/` 与 `mcp/lib/backend.mjs`）并生成 SHA256；发布 workflow 复用同一脚本 |
 | scripts/demo.ps1 | 临时地图上的 2 分钟演示，不读写本机地图 |
-| mcp/ | 零依赖 Node 18+ MCP stdio 适配器（查询与维护工具）与测试 |
+| core/ | 零依赖 Node 18+ ESM 跨平台内核（只读快路径、探测与写动作、`runRedactedSummary`、17 种声明读取、文件锁与原子写入） |
+| bin/toolkit-map.mjs | 基于 `core/` 的跨平台命令行入口（Windows / macOS / Linux） |
+| mcp/ | 零依赖 Node 18+ MCP stdio 适配器（查询与维护工具、`toolkit://map/summary` Resource、`lib/backend.mjs` 混合后端路由）与测试 |
 | schemas/ | v1.0 契约的 JSON Schema（result v2、map v2）与状态枚举 |
 | tests/ | 隔离回归测试 |
 | AGENTS.md / SKILL.md | 发现契约与 agent 使用协议 |
@@ -50,8 +52,10 @@ census-text.tsv 与 census-data.tsv 是两个扫描内核的唯一数据来源�
 | tests/records-guard.ps1 | 检查公开树是否混入内部计划、交接、审查或真实环境资料；当前树必须干净（跨平台） |
 | tests/doctor-bundle.ps1 | `doctor -Bundle` 的摘要字段、无地图/有地图两种情况，并断言不包含候选与 PATH 快照 |
 | tests/quickstart-write.ps1 | 用假 Node 与临时地图跑 `quickstart -Mcp -WriteMcp`，检查 Cursor/Claude 配置写入、已有服务器保留、备份与 `-WhatIf` 不写 |
-| tests/release-package.ps1 | 调用 `build-release.ps1` 构建临时运行时包，检查 ZIP/SHA256、必需文件、VERSION 与排除项 |
-| tests/release-gate.ps1 | 发布前完整回归入口：MCP 维护测试与文案/数据/契约/doctor/quickstart/发布包/地图/扫描/parity 一次跑完；本地可用 `TOOLKIT_MAP_NODE` 指定 Node 18+ 绝对路径 |
+| tests/release-package.ps1 | 调用 `build-release.ps1` 构建临时运行时包，检查 ZIP/SHA256、必需文件、`core/` 与 `bin/toolkit-map.mjs`、VERSION 与排除项；加 `-WorktreePreflight` 可在提交前验证工作树运行时布局 |
+| tests/release-gate.ps1 | 发布前完整回归入口：MCP 全套测试与文案/数据/契约/doctor/quickstart/发布包/地图/扫描/parity 一次跑完；本地可用 `TOOLKIT_MAP_NODE` 指定 Node 18+ 绝对路径 |
+| mcp/test/core-parity.test.mjs | 双端对拍测试：版本比较、17 种声明解析、`core/` 与 `map.ps1` 决策一致性、`tools.json` v2 分类、`runRedactedSummary` 脱敏及性能基线（< 15 ms/次） |
+| mcp/test/core-write.test.mjs | 跨平台写内核测试：`prober.mjs` 探测与超时、`write.mjs` `scan`/`update`/`add`、文件锁与原子写、`bin/toolkit-map.mjs` CLI 与 `backend.mjs` 路由（全隔离在 `os.tmpdir()`） |
 | mcp/test/contract.test.mjs | Windows 上用临时地图校验 `help` / `add` / `find` / `status` / `doctor` / `setup -WhatIf` 与 map.json 是否符合冻结 schema |
 
 按改动范围检查；发布前跑全套。`map-contract.ps1` 用临时地图和假工具验证；`check-text.ps1`、`parity.ps1` 的运行时检查会限制候选探测范围。**仅指定临时 `-MapFile` 并不能隔离真实扫描**：`scan-baseline.ps1` 与原生 Unix 的 `smoke.sh` 可能访问或探测本机程序，必须在获得明确授权的受控环境中运行。

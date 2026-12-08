@@ -33,7 +33,7 @@ if ($WorktreePreflight) {
         $project = Join-Path $temp 'project'
         $mapFile = Join-Path $temp 'map.json'
         New-Item -ItemType Directory -Force -Path $stage, $project | Out-Null
-        foreach ($dir in @('scripts', 'mcp', 'schemas', 'templates', 'docs')) {
+        foreach ($dir in @('scripts', 'mcp', 'schemas', 'templates', 'docs', 'core', 'bin')) {
             Copy-Item -LiteralPath (Join-Path $repoRoot $dir) -Destination (Join-Path $stage $dir) -Recurse
         }
         foreach ($file in @('VERSION', 'README.md', 'README-EN.md', 'SKILL.md', 'AGENTS.md', 'LICENSE')) {
@@ -45,6 +45,12 @@ if ($WorktreePreflight) {
         $helpCode = $LASTEXITCODE
         $help = $helpOutput | Out-String | ConvertFrom-Json
         Check '当前工作树的临时布局可运行 help' ($helpCode -eq 0 -and $help.ok -and $help.version -eq $version)
+        # 构建器的必装清单漏项时 zip 仍能构建成功，所以这里静态核对清单本身。
+        $buildText = [IO.File]::ReadAllText((Join-Path $repoRoot 'scripts\build-release.ps1'), [Text.Encoding]::UTF8)
+        foreach ($relative in @('mcp\lib\backend.mjs', 'core\readonly.mjs', 'core\write.mjs', 'bin\toolkit-map.mjs')) {
+            $present = [IO.File]::Exists((Join-Path $stage $relative))
+            Check "当前工作树包含 $relative 且列入必装清单" ($present -and $buildText.Contains("'$relative'"))
+        }
         $previewOutput = & $hostExe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $stagedMap setup -Project $project -MapFile $mapFile -WhatIf -Json
         $previewCode = $LASTEXITCODE
         $preview = $previewOutput | Out-String | ConvertFrom-Json
@@ -55,6 +61,12 @@ if ($WorktreePreflight) {
         } else {
             $mcpVersion = (& $nodePath (Join-Path $stage 'mcp\server.mjs') --version 2>&1 | Out-String).Trim()
             Check '当前工作树的 MCP 模块可从临时布局加载' ($LASTEXITCODE -eq 0 -and $mcpVersion -eq $version)
+            # 跨平台 CLI 也会被一起打包：它的相对路径依赖（../core）必须在临时布局里同样成立。
+            $cliOutput = & $nodePath (Join-Path $stage 'bin\toolkit-map.mjs') help --json 2>&1 | Out-String
+            $cliCode = $LASTEXITCODE
+            $cli = $null
+            try { $cli = $cliOutput.Trim() | ConvertFrom-Json } catch { $cli = $null }
+            Check '跨平台 CLI 在临时布局中可用' ($cliCode -eq 0 -and $null -ne $cli -and $cli.ok -and $cli.version -eq $version)
         }
         # 显式路径不可用时，门禁不能静默改用 PATH 中的另一份 Node。
         $gateAst = [Management.Automation.Language.Parser]::ParseFile((Join-Path $repoRoot 'tests\release-gate.ps1'), [ref]$null, [ref]$null)
@@ -108,6 +120,10 @@ try {
         'mcp\lib\protocol.mjs',
         'mcp\lib\runner.mjs',
         'mcp\lib\tools.mjs',
+        'mcp\lib\backend.mjs',
+        'core\readonly.mjs',
+        'core\write.mjs',
+        'bin\toolkit-map.mjs',
         'templates\agent-tool-rules.md',
         'templates\cursor-toolkit-map.mdc',
         'templates\mise-config.toml'
@@ -131,6 +147,11 @@ try {
         Check '包含 MCP 协议模块' ([IO.File]::Exists((Join-Path (Join-Path (Join-Path $extract 'mcp') 'lib') 'protocol.mjs')))
         Check '包含 MCP 运行器模块' ([IO.File]::Exists((Join-Path (Join-Path (Join-Path $extract 'mcp') 'lib') 'runner.mjs')))
         Check '包含 MCP 工具定义模块' ([IO.File]::Exists((Join-Path (Join-Path (Join-Path $extract 'mcp') 'lib') 'tools.mjs')))
+        Check '包含 MCP 后端路由模块' ([IO.File]::Exists((Join-Path (Join-Path (Join-Path $extract 'mcp') 'lib') 'backend.mjs')))
+        $coreDir = Join-Path $extract 'core'
+        Check '包含内置只读内核' ([IO.File]::Exists((Join-Path $coreDir 'readonly.mjs')) -and [IO.File]::Exists((Join-Path $coreDir 'classifier.mjs')))
+        Check '包含内置写入内核' ([IO.File]::Exists((Join-Path $coreDir 'write.mjs')))
+        Check '包含跨平台 CLI' ([IO.File]::Exists((Join-Path (Join-Path $extract 'bin') 'toolkit-map.mjs')))
         Check '包含 JSON schema' ([IO.File]::Exists((Join-Path (Join-Path $extract 'schemas') 'result-v2.schema.json')))
         Check '包含契约文档' ([IO.File]::Exists((Join-Path (Join-Path $extract 'docs') 'contract.md')))
         $templates = Join-Path $extract 'templates'
@@ -160,6 +181,12 @@ try {
             $entry = Join-Path (Join-Path $extract 'mcp') 'server.mjs'
             $mcpVersion = (& $nodePath $entry --version 2>&1 | Out-String).Trim()
             Check 'MCP 运行时模块可加载' ($LASTEXITCODE -eq 0 -and $mcpVersion -eq $version)
+            # CLI 从 bin/ 出发导入 ../core：打包时漏掉 core 会在这里暴露。
+            $cliOutput = & $nodePath (Join-Path (Join-Path $extract 'bin') 'toolkit-map.mjs') help --json 2>&1 | Out-String
+            $cliCode = $LASTEXITCODE
+            $cli = $null
+            try { $cli = $cliOutput.Trim() | ConvertFrom-Json } catch { $cli = $null }
+            Check '跨平台 CLI 可加载且版本一致' ($cliCode -eq 0 -and $null -ne $cli -and $cli.ok -and $cli.version -eq $version)
         } else {
             Check 'MCP 运行时模块可加载' $false '请提供已验证的 TOOLKIT_MAP_NODE，不能执行 shim 或回退错误路径'
         }

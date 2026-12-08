@@ -4,7 +4,7 @@ param(
     [string]$Project = (Get-Location).Path,
     [string]$RulesFile = '',
     [switch]$Mcp,
-    [ValidateSet('cursor', 'claude', 'both')]
+    [ValidateSet('cursor', 'claude', 'codex', 'both', 'all')]
     [string]$McpClient = 'cursor',
     [switch]$WriteMcp,
     [switch]$WhatIf
@@ -171,7 +171,94 @@ function Write-McpConfig {
     $temp = Join-Path $directory ('.' + [IO.Path]::GetFileName($Path) + '.' + [guid]::NewGuid().ToString('N') + '.tmp')
     try {
         [IO.File]::WriteAllText($temp, $json + "`n", (New-Object Text.UTF8Encoding($false)))
-        Move-Item -LiteralPath $temp -Destination $Path -Force
+        # 同目录内的原子替换：Move-Item -Force 在目标存在时可能先删后建，
+        # 中途失败会让用户丢失原有 MCP 配置；File.Replace 是单步原子操作。
+        if ([IO.File]::Exists($Path)) {
+            [IO.File]::Replace($temp, $Path, [System.Management.Automation.Language.NullString]::Value)
+        } else {
+            [IO.File]::Move($temp, $Path)
+        }
+    } finally {
+        if ([IO.File]::Exists($temp)) { Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue }
+    }
+    return [pscustomobject]@{ path = $Path; backup = $backup }
+}
+
+function Write-CodexMcpConfig {
+    param([string]$Path, [object]$Entry)
+    $directory = Split-Path $Path -Parent
+    if ($directory -and -not (Test-Path -LiteralPath $directory -PathType Container)) {
+        New-Item -ItemType Directory -Force -Path $directory | Out-Null
+    }
+
+    $block = New-Object System.Collections.Generic.List[string]
+    $block.Add('[mcp_servers.toolkit-map]')
+    $block.Add('command = ' + (ConvertTo-TomlString "$($Entry.command)"))
+    $block.Add('args = [' + ((@($Entry.args) | ForEach-Object { ConvertTo-TomlString "$_" }) -join ', ') + ']')
+    if ($Entry.env) {
+        $pairs = @()
+        foreach ($property in $Entry.env.PSObject.Properties) {
+            $pairs += ((ConvertTo-TomlString $property.Name) + ' = ' + (ConvertTo-TomlString "$($property.Value)"))
+        }
+        if ($pairs.Count) { $block.Add('env = { ' + ($pairs -join ', ') + ' }') }
+    }
+
+    $backup = ''
+    $existing = ''
+    if ([IO.File]::Exists($Path)) {
+        $backup = "$Path.toolkit-map-" + (Get-Date).ToString('yyyyMMdd-HHmmss-fff') + '.bak'
+        Copy-Item -LiteralPath $Path -Destination $backup -Force
+        $existing = [IO.File]::ReadAllText($Path, [Text.Encoding]::UTF8)
+    }
+    $newline = if ($existing -match "`r`n") { "`r`n" } else { "`n" }
+    $section = ($block -join $newline)
+
+    # Codex 的 config.toml 是用户级共享文件：只替换 [mcp_servers.toolkit-map] 这一节，
+    # 其余节与注释原样保留。重复追加同名 TOML 表会让 Codex 直接解析失败，幂等是硬要求。
+    #
+    # 整个 toolkit-map 命名空间归我们管理：`[mcp_servers.toolkit-map]`、
+    # `[mcp_servers."toolkit-map"]` 以及 `[mcp_servers.toolkit-map.env]` 这类子表一并替换。
+    # 若保留旧子表，它会与新写的内联 `env = { ... }` 撞成"重复键"，TOML 直接报错。
+    $header = '^[ \t]*\[[ \t]*mcp_servers[ \t]*\.[ \t]*(?:toolkit-map|"toolkit-map"|''toolkit-map'')(?:[ \t]*\.[^\[\]]*)?[ \t]*\](?:[ \t]*#.*)?$'
+    $anyHeader = '^[ \t]*\['
+    $lines = @($existing -split "`r?`n")
+    $kept = New-Object System.Collections.Generic.List[string]
+    $insertAt = -1
+    $skipping = $false
+    foreach ($line in $lines) {
+        if ($line -match $header) {
+            if ($insertAt -lt 0) { $insertAt = $kept.Count }
+            $skipping = $true
+            continue
+        }
+        if ($skipping) {
+            # 子表/段内内容一直算这一段，直到遇到下一个不属于 toolkit-map 的表头。
+            if ($line -match $anyHeader) { $skipping = $false }
+            else { continue }
+        }
+        $kept.Add($line)
+    }
+
+    if ($insertAt -ge 0) {
+        # 清掉段前后多出来的空行，避免反复执行把空行越堆越多。
+        while ($insertAt -lt $kept.Count -and -not $kept[$insertAt].Trim()) { $kept.RemoveAt($insertAt) }
+        while ($insertAt -gt 0 -and -not $kept[$insertAt - 1].Trim()) { $kept.RemoveAt($insertAt - 1); $insertAt-- }
+        $kept.Insert($insertAt, $section)
+        $next = (($kept -join $newline).TrimEnd("`r", "`n")) + $newline
+    } else {
+        $trimmed = $existing.TrimEnd("`r", "`n")
+        $next = if ($trimmed) { $trimmed + $newline + $newline + $section + $newline } else { $section + $newline }
+    }
+
+    $temp = Join-Path $directory ('.' + [IO.Path]::GetFileName($Path) + '.' + [guid]::NewGuid().ToString('N') + '.tmp')
+    try {
+        [IO.File]::WriteAllText($temp, $next, (New-Object Text.UTF8Encoding($false)))
+        # 同目录原子替换：目标存在时用 File.Replace，避免"先删后建"的中断窗口丢配置。
+        if ([IO.File]::Exists($Path)) {
+            [IO.File]::Replace($temp, $Path, [System.Management.Automation.Language.NullString]::Value)
+        } else {
+            [IO.File]::Move($temp, $Path)
+        }
     } finally {
         if ([IO.File]::Exists($temp)) { Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue }
     }
@@ -257,16 +344,28 @@ function Get-ValidatedMcpEntry {
 
 function Get-McpTargets {
     $targets = @()
-    if ($McpClient -in @('cursor', 'both')) {
+    if ($McpClient -in @('cursor', 'both', 'all')) {
         $targets += [pscustomobject]@{
             name = 'Cursor'
             path = Join-Path (Join-Path $Project '.cursor') 'mcp.json'
+            format = 'json'
         }
     }
-    if ($McpClient -in @('claude', 'both')) {
+    if ($McpClient -in @('claude', 'both', 'all')) {
         $targets += [pscustomobject]@{
             name = 'Claude Code'
             path = Join-Path $Project '.mcp.json'
+            format = 'json'
+        }
+    }
+    if ($McpClient -in @('codex', 'all')) {
+        # Codex 只有用户级配置；TOOLKIT_MAP_CODEX_CONFIG 让测试能指到临时文件，
+        # 不至于写进真实 ~/.codex/config.toml。
+        $codexPath = if ($env:TOOLKIT_MAP_CODEX_CONFIG) { $env:TOOLKIT_MAP_CODEX_CONFIG } else { Join-Path (Join-Path $env:USERPROFILE '.codex') 'config.toml' }
+        $targets += [pscustomobject]@{
+            name = 'Codex'
+            path = $codexPath
+            format = 'toml'
         }
     }
     return $targets
@@ -366,15 +465,27 @@ if ($Mcp) {
 
                 if ($WriteMcp) {
                     $configs = @()
+                    $entryJson = $entry | ConvertTo-Json -Depth 20
                     foreach ($target in $targets) {
                         # 先读并校验所有目标，任何一个已有文件损坏都不写任何客户端配置。
-                        $configs += [pscustomobject]@{
-                            target   = $target
-                            existing = Read-McpConfig $target.path
+                        if ($target.format -eq 'toml') {
+                            # TOML 目标（Codex）由 Write-CodexMcpConfig 自己做节级校验，
+                            # 不套用 JSON 的 mcpServers 形状检查。
+                            $configs += [pscustomobject]@{ target = $target; existing = $null }
+                        } else {
+                            $configs += [pscustomobject]@{
+                                target   = $target
+                                existing = Read-McpConfig $target.path
+                            }
                         }
                     }
                     foreach ($item in $configs) {
-                        $written = Write-McpConfig -Path $item.target.path -Existing $item.existing -Entry $entry
+                        $targetEntry = $entryJson | ConvertFrom-Json
+                        $written = if ($item.target.format -eq 'toml') {
+                            Write-CodexMcpConfig -Path $item.target.path -Entry $targetEntry
+                        } else {
+                            Write-McpConfig -Path $item.target.path -Existing $item.existing -Entry $targetEntry
+                        }
                         Write-Host "  已写入 $($item.target.name)：$($written.path)" -ForegroundColor Green
                         if ($written.backup) { Write-Host "  已备份：$($written.backup)" -ForegroundColor DarkGray }
                     }

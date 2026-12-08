@@ -1,5 +1,33 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
+  "classification": {
+    "canonicalAliases": {
+      "nodejs": "node",
+      "python3": "python",
+      "golang": "go",
+      "ripgrep": "rg"
+    },
+    "hostRuntimePatterns": [
+      "\\\\resources\\\\app\\\\resources\\\\helpers\\\\",
+      "\\\\\\.cache\\\\codex-runtimes\\\\",
+      "\\\\AppData\\\\Local\\\\OpenAI\\\\Codex\\\\",
+      "\\\\\\.claude\\\\[^\\\\]*runtimes\\\\",
+      "\\\\\\.antigravity\\\\",
+      "\\\\jbr\\\\",
+      "\\\\(JetBrains|JetBrainsToolbox|IntelliJ[^\\\\]*|IdeaIC[^\\\\]*|PyCharm[^\\\\]*|WebStorm[^\\\\]*|GoLand[^\\\\]*|CLion[^\\\\]*|Rider[^\\\\]*|PhpStorm[^\\\\]*|Android[ ]Studio[^\\\\]*)\\\\"
+    ],
+    "managerSegments": [
+      "nvm",
+      "fnm",
+      "volta",
+      "asdf",
+      "pyenv",
+      "scoop",
+      "uv",
+      "rustup",
+      ".sdkman"
+    ]
+  },
   "tools": {
     "rg": {
       "aliases": [

@@ -89,14 +89,15 @@ else
   if [ "$installed" -eq 0 ]; then
     if [ "$DRY_RUN" -eq 1 ]; then
       plan '通过官方脚本安装 mise（curl -fsSL https://mise.run | sh）'
+      installed=1
     else
       if curl -fsSL https://mise.run | sh; then
         ok 'mise 已安装到 ~/.local/bin/mise'
+        installed=1
       else
         warn '官方脚本安装失败，继续尝试包管理器'
       fi
     fi
-    installed=1
   fi
   if [ "$installed" -eq 0 ] && printf '%s' "$PKG_MANAGERS" | grep -q brew; then
     run_action '通过 Homebrew 安装 mise' brew install mise
@@ -245,11 +246,11 @@ else
     else
       mkdir -p "$(dirname "$RC_FILE")"
       {
-        printf '\n# 由 runtime-census 的 bootstrap.sh 添加：让 mise 按项目声明自动切换运行时版本\n'
+        printf '\n# 由 toolkit-map 的 bootstrap.sh 添加：让 mise 按项目声明自动切换运行时版本\n'
         printf '%s\n' "$ACTIVATION"
       } >> "$RC_FILE"
       ok "激活行已写入 $RC_FILE"
-      warn '想撤销就删掉该文件里带 "runtime-census" 注释的那两行'
+      warn '想撤销就删掉该文件里带 "toolkit-map" 注释的那两行'
     fi
   fi
 fi

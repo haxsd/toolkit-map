@@ -213,3 +213,81 @@ test('MapRunError keeps a stable name and code', () => {
   assert.equal(error.name, 'MapRunError');
   assert.equal(error.code, 'timeout');
 });
+
+// 以 - 开头的值会被 PowerShell 当成下一个参数名，必须改成 -Flag:值 绑定。
+test('buildInvocation binds dash-prefixed values with a colon', () => {
+  const find = buildInvocation('find', { tool: 'node', version: '-SkipScan' }, {
+    script: '/repo/scripts/map.ps1',
+    powershell: 'pwsh'
+  });
+  assert.ok(find.args.includes('-Version:-SkipScan'));
+  assert.ok(!find.args.includes('-SkipScan'));
+
+  const add = buildInvocation('add', {
+    tool: 'node',
+    path: 'C:\\tools\\node.exe',
+    note: '-Prefer'
+  }, {
+    script: '/repo/scripts/map.ps1',
+    powershell: 'pwsh'
+  });
+  assert.ok(add.args.includes('-Note:-Prefer'));
+  assert.ok(!add.args.includes('-Prefer'));
+
+  const project = buildInvocation('find', { tool: 'node', project: '-C:\\work' }, {
+    script: '/repo/scripts/map.ps1',
+    powershell: 'pwsh'
+  });
+  assert.ok(project.args.includes('-Project:-C:\\work'));
+});
+
+test('runMap rejects immediately when the signal is already aborted', async (t) => {
+  const script = tempScript(t);
+  let spawned = 0;
+  const controller = new AbortController();
+  controller.abort();
+
+  await assert.rejects(
+    runMap('status', {}, {
+      ...linuxConfig,
+      script,
+      signal: controller.signal,
+      spawnImpl: () => {
+        spawned += 1;
+        throw new Error('should not spawn');
+      }
+    }),
+    (error) => {
+      assert.ok(error instanceof MapRunError);
+      assert.equal(error.code, 'cancelled');
+      return true;
+    }
+  );
+  assert.equal(spawned, 0);
+});
+
+test('runMap kills the child and rejects cancelled when the signal aborts', async (t) => {
+  const script = tempScript(t);
+  const controller = new AbortController();
+  const { spawnImpl, calls } = fakeSpawn(() => {
+    // 子进程故意不关闭，只能靠 abort 结束。
+  });
+
+  const pending = runMap('status', {}, {
+    ...linuxConfig,
+    script,
+    signal: controller.signal,
+    spawnImpl
+  });
+
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(calls.length, 1);
+  controller.abort();
+  calls[0].child.emit('close', null, 'SIGKILL');
+
+  await assert.rejects(pending, (error) => {
+    assert.equal(error.code, 'cancelled');
+    return true;
+  });
+  assert.ok(calls[0].child.killedWith, 'abort 应当杀掉子进程');
+});

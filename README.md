@@ -21,22 +21,35 @@ AI 编程助手执行 `node`、`python`、`git` 时通常直接走 PATH：PATH �
 
 toolkit-map 在调用前回答三件事：
 
-1. **项目要求什么版本？** 读取 `mise.toml`、`.tool-versions`、`.nvmrc`、Node `engines` 等常见声明；
-2. **本机有哪些已验证的副本？** 扫描 PATH、统一仓库、mise 安装目录和手工登记的位置；
+1. **项目要求什么版本？** 读取 `mise.local.toml`、`mise.toml`、`.tool-versions`、`.nvmrc`、`.python-version`、`.java-version`、`.sdkmanrc`、`rust-toolchain.toml`、`pyproject.toml`、`go.mod`、`global.json`、Node `engines` 等 17 种多生态声明；
+2. **本机有哪些已验证的副本？** 扫描 PATH、统一仓库、各类版本管理器（mise / nvm / fnm / uv / pyenv / rustup / SDKMAN / Homebrew / scoop）与手工登记的位置；
 3. **这次该用哪个绝对路径？** 返回 `path`、`version`、`verification` 和 `requirement`。
 
 **查询严格只读，不安装、不改 PATH、不猜版本。** 地图维护（`scan` / `update` / `add`）是单独动作；`setup` 默认预授权 agent 在 `find` 返回维护建议时自动执行定向 `update <tool>`，未执行 `setup` 时不预授权；`scan` / `add` / `install` 仍需用户确认。没有满足要求的副本时返回 `version_mismatch`，不降级；声明无法解释时返回 `requirement_unsupported`，交给版本管理器或人处理。与其他工具的区别和返回示例见[参考手册](docs/reference.md#和其他工具的区别)。
 
 ## 快速开始
 
-**要求**：Windows + Windows PowerShell 5.1 或 PowerShell 7 + Git。想用 MCP 接入时另需 Node.js 18+；地图本身不依赖 Node。
+**要求**：Windows + Windows PowerShell 5.1 或 PowerShell 7 + Git。MCP 接入与跨平台 CLI 需要 Node.js 18+；Windows PowerShell 地图命令本身不依赖 Node。
+
+跨平台（Windows / macOS / Linux）在仓库根目录也可以直接用内置 Node 内核 CLI（零第三方依赖）：
+
+```bash
+node bin/toolkit-map.mjs status --json
+node bin/toolkit-map.mjs find node --project . --json
+node bin/toolkit-map.mjs doctor --project . --json
+node bin/toolkit-map.mjs scan --json
+node bin/toolkit-map.mjs update node --json
+node bin/toolkit-map.mjs add node --path /path/to/node --json
+```
+
+`quickstart.ps1 -McpClient` 支持 `cursor`（默认）、`claude`、`codex`、`both`（Cursor + Claude）与 `all`（三者全写）。
 
 一次完成下载、项目接入并写入项目级 MCP 配置：
 
 ```powershell
 $project = (Get-Location).Path
 $d = Join-Path $env:USERPROFILE 'Projects\toolkit-map'
-git clone --branch v2.2.0 --depth 1 https://github.com/haxsd/toolkit-map $d
+git clone --branch v2.3.0 --depth 1 https://github.com/haxsd/toolkit-map $d
 if ($LASTEXITCODE -ne 0) { throw '下载未完成。已有安装请按升级指南处理，不要覆盖。' }
 $ps = (Get-Process -Id $PID).Path
 & $ps -NoProfile -ExecutionPolicy Bypass -File "$d\scripts\quickstart.ps1" -Project $project -Mcp -WriteMcp
@@ -49,7 +62,7 @@ $ps = (Get-Process -Id $PID).Path
 ```powershell
 $project = (Get-Location).Path
 $installDir = Join-Path $env:USERPROFILE 'Projects\toolkit-map'
-git clone --branch v2.2.0 --depth 1 https://github.com/haxsd/toolkit-map $installDir
+git clone --branch v2.3.0 --depth 1 https://github.com/haxsd/toolkit-map $installDir
 $map = Join-Path $installDir 'scripts\map.ps1'
 $ps = (Get-Process -Id $PID).Path
 function toolkit { & $ps -NoProfile -ExecutionPolicy Bypass -File $map @args }

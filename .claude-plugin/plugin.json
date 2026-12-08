@@ -1,7 +1,7 @@
 {
   "name": "toolkit-map",
   "displayName": "toolkit-map",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "description": "Windows 本机工具发现与版本选择：调用 node、python、git 等之前先查询满足项目要求、已验证的绝对路径。查询只读，不安装、不改 PATH。",
   "author": {
     "name": "haxsd",

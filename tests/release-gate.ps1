@@ -69,7 +69,9 @@ $mcpTests = @(
     'mcp/test/maintenance.test.mjs',
     'mcp/test/integration.test.mjs',
     'mcp/test/contract.test.mjs',
-    'mcp/test/maintenance-integration.test.mjs'
+    'mcp/test/maintenance-integration.test.mjs',
+    'mcp/test/core-parity.test.mjs',
+    'mcp/test/core-write.test.mjs'
 )
 
 Write-Host ''

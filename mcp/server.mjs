@@ -5,12 +5,18 @@ import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
 import { createProtocolHandler } from './lib/protocol.mjs';
-import { runMap } from './lib/runner.mjs';
+import { createMapBackend } from './lib/backend.mjs';
+import { runRedactedSummary } from '../core/readonly.mjs';
+import { killActiveChildren } from './lib/runner.mjs';
 import { SERVER_NAME, SERVER_TITLE } from './lib/tools.mjs';
 
 const SERVER_PATH = fileURLToPath(import.meta.url);
 const REPO_ROOT = path.resolve(path.dirname(SERVER_PATH), '..');
 const MAX_LINE_LENGTH = 1024 * 1024;
+// 只读工具允许并发（各自读地图 / 刷地图），但维护类工具会写地图文件，必须串行。
+const MAX_READ_ONLY_CONCURRENCY = 4;
+const MAINTENANCE_TOOLS = new Set(['toolkit_scan', 'toolkit_update', 'toolkit_add']);
+const CANCELLED_NOTIFICATION = 'notifications/cancelled';
 
 function readVersion() {
   try {
@@ -50,6 +56,9 @@ function helpText() {
     '  TOOLKIT_MAP_FILE          覆盖 map.json 路径',
     '  TOOLKIT_MAP_PROJECT       默认项目目录',
     '  TOOLKIT_MAP_TIMEOUT_MS    单次地图调用超时，默认 120000',
+    '  TOOLKIT_MAP_ALLOW_UNC     设为 1 才允许 project/rulesFile/path 使用 UNC 路径',
+    '  TOOLKIT_MAP_BACKEND       auto（默认：只读走内置 core；Windows 上写动作仍走 map.ps1）、' +
+    '                            powershell（全部走 map.ps1）、core（全部走内置内核）',
     ''
   ].join('\n');
 }
@@ -132,7 +141,7 @@ async function main() {
 
   if (argv.includes('--check')) {
     try {
-      const result = await runMap('status', {});
+      const result = await createMapBackend()('status', {});
       process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
       process.exitCode = result.ok ? 0 : 1;
     } catch (error) {
@@ -143,8 +152,13 @@ async function main() {
     return;
   }
 
+  // toolkit://map/summary 直接走内置内核：只读、零 spawn，不会为一个 Resource 启动 PowerShell。
+  const summaryMapFile = process.env.TOOLKIT_MAP_FILE || process.env.TOOLKIT_MAP || '';
+  const readSummary = async () => runRedactedSummary(summaryMapFile ? { mapFile: summaryMapFile } : {}, {});
+
   const handler = createProtocolHandler({
-    runMap,
+    runMap: createMapBackend(),
+    readSummary,
     serverInfo: { name: SERVER_NAME, title: SERVER_TITLE, version: readVersion() },
     defaultProject: process.env.TOOLKIT_MAP_PROJECT || process.env.CLAUDE_PROJECT_DIR || process.cwd()
   });
@@ -152,6 +166,62 @@ async function main() {
   let closing = false;
   let exiting = false;
   let active = 0;
+  // requestId → AbortController：收到 notifications/cancelled 或进程退出时，
+  // 用它把对应的 map.ps1 子进程杀掉，而不是让它跑完超时。
+  const inFlight = new Map();
+
+  function abortAll() {
+    for (const controller of inFlight.values()) {
+      try {
+        controller.abort();
+      } catch {
+        // abort 本身不会抛，这里只是防御。
+      }
+    }
+  }
+
+  let readOnlyActive = 0;
+  const readOnlyWaiters = [];
+  let maintenanceChain = Promise.resolve();
+
+  // 维护类工具串行；只读 tools/call 限并发 4（FIFO 队列，不用轮询）。
+  // 非 tools/call 请求（initialize / ping / tools/list）不占槽位。
+  async function withSlot(toolName, signal, task) {
+    if (MAINTENANCE_TOOLS.has(toolName)) {
+      const run = maintenanceChain.then(() => {
+        if (signal?.aborted) return null;
+        return task();
+      });
+      maintenanceChain = run.then(() => {}, () => {});
+      return run;
+    }
+    if (!toolName) return task();
+    if (readOnlyActive >= MAX_READ_ONLY_CONCURRENCY) {
+      await new Promise((resolve) => {
+        const waiter = { resolve, cleanup: null };
+        const onAbort = () => {
+          const index = readOnlyWaiters.indexOf(waiter);
+          if (index >= 0) readOnlyWaiters.splice(index, 1);
+          resolve();
+        };
+        waiter.cleanup = () => signal?.removeEventListener?.('abort', onAbort);
+        signal?.addEventListener?.('abort', onAbort, { once: true });
+        readOnlyWaiters.push(waiter);
+      });
+      if (signal?.aborted) return null;
+    }
+    readOnlyActive += 1;
+    try {
+      return await task();
+    } finally {
+      readOnlyActive -= 1;
+      const next = readOnlyWaiters.shift();
+      if (next) {
+        next.cleanup?.();
+        next.resolve();
+      }
+    }
+  }
 
   function maybeExit() {
     if (!closing || active > 0 || exiting) return;
@@ -194,10 +264,27 @@ async function main() {
         return;
       }
 
+      // 取消通知是客户端侧的约定：只 abort 在途请求，不回复任何响应。
+      if (message?.method === CANCELLED_NOTIFICATION) {
+        const requestId = message.params?.requestId;
+        const controller = inFlight.get(requestId);
+        if (controller) controller.abort();
+        return;
+      }
+
+      const hasId = message?.id !== undefined && message?.id !== null;
+      const controller = hasId ? new AbortController() : null;
+      if (controller) inFlight.set(message.id, controller);
       try {
-        const response = await handler.handle(message);
+        const toolName = message?.method === 'tools/call' ? message?.params?.name : null;
+        const response = await withSlot(toolName, controller?.signal, () => handler.handle(message, {
+          signal: controller?.signal
+        }));
+        // 被取消的请求不再回包（客户端已经不再等它）。
+        if (controller?.signal.aborted) return;
         writeMessage(response);
       } catch (error) {
+        if (controller?.signal.aborted) return;
         writeMessage({
           jsonrpc: '2.0',
           id: message?.id ?? null,
@@ -207,6 +294,8 @@ async function main() {
             data: { message: String(error?.message || error) }
           }
         });
+      } finally {
+        if (controller && inFlight.get(message.id) === controller) inFlight.delete(message.id);
       }
     } finally {
       active -= 1;
@@ -222,10 +311,16 @@ async function main() {
     closing = true;
     // Give in-flight tool calls a short window to finish before exiting.
     // Without this, `... | node server.mjs` drops the response.
+    // 宽限必须长于单次调用超时，否则排队的请求会被提前砍掉。
+    const timeoutMs = Number(process.env.TOOLKIT_MAP_TIMEOUT_MS) > 0
+      ? Number(process.env.TOOLKIT_MAP_TIMEOUT_MS)
+      : 120_000;
     setTimeout(() => {
       exiting = true;
+      abortAll();
+      killActiveChildren();
       process.exit(0);
-    }, 5000).unref();
+    }, Math.max(5000, timeoutMs + 5000)).unref();
     maybeExit();
   });
 
@@ -241,6 +336,10 @@ async function main() {
   for (const signal of ['SIGINT', 'SIGTERM']) {
     process.on(signal, () => {
       closing = true;
+      exiting = true;
+      // 先杀在途 map.ps1，再退出：否则 Windows 上会留下孤儿进程树。
+      abortAll();
+      killActiveChildren();
       process.exit(0);
     });
   }

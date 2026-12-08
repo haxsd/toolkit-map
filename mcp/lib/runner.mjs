@@ -25,9 +25,14 @@ export function defaultPowerShell(platform = process.platform, env = process.env
   return platform === 'win32' ? 'powershell.exe' : 'pwsh';
 }
 
+// 以 - 开头的值会被 PowerShell 当成下一个参数名（例如 -Version -SkipScan 会把
+// -SkipScan 当版本号取走并跳过扫描）。值以 - 开头时改用 -Flag:值 的冒号绑定；
+// 其余情况仍用两个元素，保持调用参数形状稳定。
 function pushOption(args, flag, value) {
   if (value === undefined || value === null || String(value) === '') return;
-  args.push(flag, String(value));
+  const text = String(value);
+  if (text.startsWith('-')) args.push(`${flag}:${text}`);
+  else args.push(flag, text);
 }
 
 function timeoutFrom(value) {
@@ -69,6 +74,8 @@ export function buildInvocation(action, options = {}, config = {}) {
       args.push('doctor');
       pushOption(args, '-Project', options.project);
       pushOption(args, '-RulesFile', options.rulesFile);
+      // 只有显式 true 才加开关：默认调用保持原来的参数数组，避免破坏既有 deepEqual 断言。
+      if (options.bundle === true) args.push('-Bundle');
       break;
     case 'scan':
       args.push('scan');
@@ -81,7 +88,7 @@ export function buildInvocation(action, options = {}, config = {}) {
       if (!options.tool) throw new MapRunError('invalid_action', 'add requires a tool name');
       if (!options.path) throw new MapRunError('invalid_action', 'add requires a path');
       args.push('add', assertToolName(options.tool, 'add'));
-      args.push('-Path', String(options.path));
+      pushOption(args, '-Path', options.path);
       pushOption(args, '-Version', options.version);
       pushOption(args, '-Note', options.note);
       if (options.prefer === true) args.push('-Prefer');
@@ -151,6 +158,21 @@ function parseOutput(stdout, stderr, exitCode, signal) {
   return parsed;
 }
 
+// 所有存活中的 map.ps1 子进程：server 退出时要一并结束，否则 Windows 上会
+// 留下看不见的后台 powershell 进程树。
+const activeChildren = new Set();
+
+export function killActiveChildren() {
+  for (const entry of [...activeChildren]) {
+    try {
+      killTree(entry.child, entry.platform);
+    } catch {
+      // 退出路径上只做尽力清理。
+    }
+  }
+  activeChildren.clear();
+}
+
 export function runMap(action, options = {}, config = {}) {
   const platform = config.platform || process.platform;
   const env = config.env || process.env;
@@ -178,6 +200,11 @@ export function runMap(action, options = {}, config = {}) {
 
   const timeoutMs = timeoutFrom(config.timeoutMs ?? env.TOOLKIT_MAP_TIMEOUT_MS);
   const spawnImpl = config.spawnImpl || spawn;
+  const signal = config.signal;
+
+  if (signal?.aborted) {
+    return Promise.reject(new MapRunError('cancelled', 'map.ps1 execution was cancelled'));
+  }
 
   return new Promise((resolve, reject) => {
     let child;
@@ -199,15 +226,38 @@ export function runMap(action, options = {}, config = {}) {
     let stderr = '';
     let settled = false;
     let timedOut = false;
+    let cancelled = false;
     let overflowed = false;
     let timer;
     let forceTimer;
+
+    const entry = { child, platform };
+    activeChildren.add(entry);
+
+    const onAbort = () => {
+      cancelled = true;
+      killTree(child, platform);
+      // 子进程卡死或不触发 close 时，兜出一个 cancelled，别让 Promise 永不 settle。
+      if (!forceTimer) {
+        forceTimer = setTimeout(() => {
+          settle(() => reject(new MapRunError('cancelled', 'map.ps1 execution was cancelled', {
+            exitCode: null,
+            signal: null,
+            stderr: truncate(stderr)
+          })));
+        }, FORCE_KILL_GRACE_MS);
+        forceTimer.unref?.();
+      }
+    };
+    signal?.addEventListener?.('abort', onAbort, { once: true });
 
     const settle = (callback) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
       clearTimeout(forceTimer);
+      activeChildren.delete(entry);
+      signal?.removeEventListener?.('abort', onAbort);
       callback();
     };
 
@@ -231,12 +281,20 @@ export function runMap(action, options = {}, config = {}) {
       })));
     });
 
-    child.on('close', (exitCode, signal) => {
+    child.on('close', (exitCode, signalName) => {
       settle(() => {
+        if (cancelled) {
+          reject(new MapRunError('cancelled', 'map.ps1 execution was cancelled', {
+            exitCode,
+            signal: signalName,
+            stderr: truncate(stderr)
+          }));
+          return;
+        }
         if (timedOut) {
           reject(new MapRunError('timeout', `map.ps1 did not finish within ${timeoutMs} ms`, {
             exitCode,
-            signal,
+            signal: signalName,
             stderr: truncate(stderr)
           }));
           return;
@@ -244,13 +302,13 @@ export function runMap(action, options = {}, config = {}) {
         if (overflowed) {
           reject(new MapRunError('output_too_large', 'map.ps1 output exceeded the MCP server limit', {
             exitCode,
-            signal,
+            signal: signalName,
             stderr: truncate(stderr)
           }));
           return;
         }
         try {
-          resolve(parseOutput(stdout, stderr, exitCode, signal));
+          resolve(parseOutput(stdout, stderr, exitCode, signalName));
         } catch (error) {
           reject(error);
         }

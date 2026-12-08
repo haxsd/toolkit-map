@@ -4,7 +4,9 @@ import {
   LEGACY_PROTOCOL_VERSIONS,
   MODERN_PROTOCOL_VERSION,
   SERVER_NAME,
+  RESOURCES,
   SERVER_TITLE,
+  SUMMARY_RESOURCE_URI,
   TOOLS,
   findTool
 } from './tools.mjs';
@@ -20,7 +22,7 @@ const MAX_NOTE_LENGTH = 4000;
 const TOOL_NAME_PATTERN = /^[a-z0-9][a-z0-9._+-]*$/;
 const ACTION_PATTERN = /^[a-z][a-z0-9_-]*$/;
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/;
-const BOOLEAN_ARGUMENTS = new Set(['confirm', 'prefer']);
+const BOOLEAN_ARGUMENTS = new Set(['confirm', 'prefer', 'bundle']);
 const TOOL_ARGUMENT_TOOLS = new Set(['toolkit_find', 'toolkit_update', 'toolkit_add']);
 const ACTION_BY_TOOL = {
   toolkit_find: 'find',
@@ -86,10 +88,27 @@ function assertString(value, name, maxLength) {
   return value;
 }
 
-// 相对路径会按 server 的工作目录解析，所以 project/rulesFile 只接受绝对路径。
-const ABSOLUTE_PATH = /^(?:[A-Za-z]:[\\/]|\\\\[^\\?.]|\/)/;
+// 相对路径会按 server 的工作目录解析，所以 project/rulesFile/path 只接受本地绝对路径。
+// UNC（\\server\share）会把请求引到网络位置并可能触发 SMB 认证，默认拒绝；
+// 需要时用 TOOLKIT_MAP_ALLOW_UNC=1（或 createProtocolHandler 的 allowUnc）显式放开。
+const LOCAL_ABSOLUTE_PATH = /^(?:[A-Za-z]:[\\/]|\/(?!\/))/;
+const UNC_PATH = /^\\\\[^\\?.][^\\]*\\[^\\]+/;
 
-function validateArguments(tool, rawArguments) {
+function validateAbsolutePath(value, field, allowUnc) {
+  if (UNC_PATH.test(value)) {
+    if (allowUnc) return value;
+    throw new RpcError(
+      -32602,
+      `${field} cannot be a UNC path unless TOOLKIT_MAP_ALLOW_UNC=1 is set`
+    );
+  }
+  if (!LOCAL_ABSOLUTE_PATH.test(value)) {
+    throw new RpcError(-32602, `${field} must be an absolute path`);
+  }
+  return value;
+}
+
+function validateArguments(tool, rawArguments, allowUnc) {
   const raw = rawArguments === undefined || rawArguments === null ? {} : rawArguments;
   if (typeof raw !== 'object' || Array.isArray(raw)) {
     throw new RpcError(-32602, 'arguments must be an object');
@@ -139,9 +158,12 @@ function validateArguments(tool, rawArguments) {
 
   for (const field of ['project', 'rulesFile']) {
     if ((tool.name === 'toolkit_find' || tool.name === 'toolkit_doctor')
-        && args[field] !== undefined && !ABSOLUTE_PATH.test(args[field])) {
-      throw new RpcError(-32602, `${field} must be an absolute path`);
+        && args[field] !== undefined) {
+      validateAbsolutePath(args[field], field, allowUnc);
     }
+  }
+  if (tool.name === 'toolkit_add' && args.path !== undefined) {
+    validateAbsolutePath(args.path, 'path', allowUnc);
   }
 
   return args;
@@ -208,7 +230,10 @@ function toolError(error, modern, action = 'unknown') {
 export function createProtocolHandler({
   runMap,
   serverInfo = {},
-  defaultProject = process.env.TOOLKIT_MAP_PROJECT || process.env.CLAUDE_PROJECT_DIR || process.cwd()
+  defaultProject = process.env.TOOLKIT_MAP_PROJECT || process.env.CLAUDE_PROJECT_DIR || process.cwd(),
+  allowUnc = process.env.TOOLKIT_MAP_ALLOW_UNC === '1',
+  // 可选：由 server.mjs 注入 core 的只读摘要实现（零 spawn）。缺省时回退 status。
+  readSummary = null
 } = {}) {
   if (typeof runMap !== 'function') throw new TypeError('runMap is required');
 
@@ -277,34 +302,41 @@ export function createProtocolHandler({
     return result;
   }
 
-  async function invokeTool(name, args) {
+  async function invokeTool(name, args, context) {
+    // 取消信号只在调用方提供时下传；undefined 时保持原来的两参调用形式，
+    // 免得测试里那些只实现 (action, options) 的 runMap 替身收到多余参数。
+    const signal = context?.signal;
+    const run = (action, options) => (signal ? runMap(action, options, { signal }) : runMap(action, options));
     if (name === 'toolkit_find') {
-      return runMap('find', {
+      return run('find', {
         tool: args.tool,
         project: projectFrom(args),
         version: args.version || ''
       });
     }
     if (name === 'toolkit_status') {
-      return runMap('status', {});
+      return run('status', {});
     }
     if (name === 'toolkit_doctor') {
-      return runMap('doctor', {
+      const options = {
         project: projectFrom(args),
         rulesFile: args.rulesFile || ''
-      });
+      };
+      // 只在显式 true 时带上，保持既有 mock 断言的 deepEqual 兼容。
+      if (args.bundle === true) options.bundle = true;
+      return run('doctor', options);
     }
     if (name === 'toolkit_scan') {
       if (args.confirm !== true) return maintenancePreview('scan', args);
-      return runMap('scan', {});
+      return run('scan', {});
     }
     if (name === 'toolkit_update') {
       if (args.confirm !== true) return maintenancePreview('update', args);
-      return runMap('update', { tool: args.tool || '' });
+      return run('update', { tool: args.tool || '' });
     }
     if (name === 'toolkit_add') {
       if (args.confirm !== true) return maintenancePreview('add', args);
-      return runMap('add', {
+      return run('add', {
         tool: args.tool,
         path: args.path,
         note: args.note || '',
@@ -315,7 +347,7 @@ export function createProtocolHandler({
     throw new RpcError(-32602, `Unknown tool: ${name}`);
   }
 
-  async function handle(message) {
+  async function handle(message, context) {
     if (Array.isArray(message)) {
       return errorResponse(null, -32600, 'Batch requests are not supported by MCP');
     }
@@ -348,7 +380,10 @@ export function createProtocolHandler({
             : LEGACY_PROTOCOL_VERSIONS[0];
           return resultResponse(id, {
             protocolVersion: version,
-            capabilities: { tools: { listChanged: false } },
+            capabilities: {
+              tools: { listChanged: false },
+              resources: { subscribe: false, listChanged: false }
+            },
             serverInfo: legacyServerInfo(),
             instructions: INSTRUCTIONS
           }, false);
@@ -358,7 +393,7 @@ export function createProtocolHandler({
           assertSupportedModern(message);
           return resultResponse(id, {
             supportedVersions: [MODERN_PROTOCOL_VERSION],
-            capabilities: { tools: {} },
+            capabilities: { tools: {}, resources: {} },
             _meta: { 'io.modelcontextprotocol/serverInfo': modernServerInfo() },
             instructions: INSTRUCTIONS,
             ...TOOLS_LIST_CACHE
@@ -378,20 +413,51 @@ export function createProtocolHandler({
           return resultResponse(id, modern ? { tools, ...TOOLS_LIST_CACHE } : { tools }, modern);
         }
 
-        case 'tools/call': {
+        case 'resources/list': {
           const modern = assertSupportedModern(message);
+          const resources = params?.cursor ? [] : RESOURCES;
+          return resultResponse(id, modern ? { resources, ...TOOLS_LIST_CACHE } : { resources }, modern);
+        }
+
+        case 'resources/read': {
+          const modern = assertSupportedModern(message);
+          const uri = params?.uri;
+          if (typeof uri !== 'string' || !uri.trim()) {
+            throw new RpcError(-32602, 'resources/read requires a uri');
+          }
+          if (uri !== SUMMARY_RESOURCE_URI) {
+            throw new RpcError(-32002, `Resource not found: ${uri}`, { uri });
+          }
+          let summary;
+          if (typeof readSummary === 'function') {
+            summary = await readSummary(context);
+          } else {
+            // 没有 core 实现时退回 status：仍然只读、不启动探测，只是少了逐工具明细。
+            const status = await runMap('status', {});
+            summary = { schemaVersion: 2, redacted: true, exists: Boolean(status?.exists), status };
+          }
+          return resultResponse(id, {
+            contents: [{
+              uri: SUMMARY_RESOURCE_URI,
+              mimeType: 'application/json',
+              text: JSON.stringify(summary, null, 2)
+            }]
+          }, modern);
+        }
+
+        case 'tools/call': {          const modern = assertSupportedModern(message);
           const name = params?.name;
           if (typeof name !== 'string' || !name) {
             throw new RpcError(-32602, 'tools/call requires a tool name');
           }
           const tool = findTool(name);
           if (!tool) throw new RpcError(-32602, `Unknown tool: ${name}`);
-          const args = validateArguments(tool, params?.arguments);
+          const args = validateArguments(tool, params?.arguments, allowUnc);
           const action = ACTION_BY_TOOL[name];
 
           let result;
           try {
-            result = await invokeTool(name, args);
+            result = await invokeTool(name, args, context);
           } catch (error) {
             if (error instanceof RpcError) throw error;
             return resultResponse(id, toolError(error, modern, action), false);

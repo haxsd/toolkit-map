@@ -28,7 +28,7 @@ try {
     if ($LASTEXITCODE -ne 0 -or -not [IO.File]::Exists($sourceZip)) { throw 'git archive 失败' }
     Expand-Archive -LiteralPath $sourceZip -DestinationPath $extract -Force
 
-    foreach ($relative in @('.github', 'tests', '.gitignore', '.gitattributes', 'docs\plans')) {
+    foreach ($relative in @('.github', 'tests', 'mcp\test', '.gitignore', '.gitattributes', 'docs\plans')) {
         $target = Join-Path $extract $relative
         if (Test-Path -LiteralPath $target) { Remove-Item -LiteralPath $target -Recurse -Force }
     }
@@ -40,12 +40,18 @@ try {
         'README.md', 'README-EN.md', 'SKILL.md', 'AGENTS.md', 'LICENSE', 'VERSION',
         'scripts\map.ps1', 'scripts\map-core.ps1', 'scripts\toolkit-common.ps1',
         'scripts\census.ps1', 'scripts\census-data.tsv', 'scripts\census-text.tsv', 'scripts\tools.json', 'scripts\quickstart.ps1',
-        # server.mjs 直接或间接导入这三个模块；缺一个 MCP 服务器就起不来。
-        'mcp\server.mjs', 'mcp\lib\protocol.mjs', 'mcp\lib\runner.mjs', 'mcp\lib\tools.mjs',
+        # server.mjs 直接或间接导入这四个模块；缺一个 MCP 服务器就起不来。
+        'mcp\server.mjs', 'mcp\lib\protocol.mjs', 'mcp\lib\runner.mjs', 'mcp\lib\tools.mjs', 'mcp\lib\backend.mjs',
+        # core/ 是 MCP 的零依赖只读内核（跨平台快路径）；bin/ 是同一内核的 CLI 入口。
+        'core\version.mjs', 'core\classifier.mjs', 'core\declarations.mjs', 'core\storage.mjs',
+        'core\discovery.mjs', 'core\readonly.mjs', 'core\prober.mjs', 'core\write.mjs',
+        'bin\toolkit-map.mjs',
         'schemas\result-v2.schema.json', 'schemas\map-v2.schema.json',
         'docs\contract.md', 'docs\mcp.md',
         # setup 从 agent-tool-rules.md 提取规则块；cursor 模板是给用户的同一份接入规则的 Cursor 版。
-        'templates\agent-tool-rules.md', 'templates\cursor-toolkit-map.mdc', 'templates\mise-config.toml'
+        'templates\agent-tool-rules.md', 'templates\cursor-toolkit-map.mdc', 'templates\mise-config.toml',
+        # 插件清单：Claude Code 从这个目录发现插件与 marketplace 条目，漏了装不上。
+        '.claude-plugin\plugin.json', '.claude-plugin\marketplace.json'
     )
     foreach ($relative in $required) {
         if (-not (Test-Path -LiteralPath (Join-Path $extract $relative))) { throw "运行时包缺少：$relative" }

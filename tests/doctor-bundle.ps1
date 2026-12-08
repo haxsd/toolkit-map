@@ -47,6 +47,20 @@ try {
     Check 'bundle.version 与 VERSION 一致' ($withMap.bundle.version -eq $version)
     Check 'bundle.checks 包含检查项' (@($withMap.bundle.checks).Count -ge 4)
     Check 'bundle.generatedAt 非空' (-not [string]::IsNullOrWhiteSpace($withMap.bundle.generatedAt))
+    # doctor -Bundle 经常被直接贴进 issue：必须自带脱敏标记，且不能泄露本机路径。
+    Check 'bundle 声明 redacted=true' ($withMap.bundle.redacted -eq $true)
+    $bundleText = $withMap.bundle | ConvertTo-Json -Depth 10
+    Check 'bundle 不含 USERPROFILE 原文' ($bundleText -notmatch [regex]::Escape($env:USERPROFILE))
+
+    # 集成检查必须忽略路径大小写差异：Windows 上同一路径换个盘符大小写不代表没集成。
+    $mixedCaseProject = Join-Path $temp 'project-mixedcase'
+    New-Item -ItemType Directory -Force -Path $mixedCaseProject | Out-Null
+    $mixedCaseMap = $mapPath.ToUpperInvariant()
+    [IO.File]::WriteAllText((Join-Path $mixedCaseProject 'AGENTS.md'), "# x`n`n<!-- toolkit-map:begin -->`n见 $mixedCaseMap`n<!-- toolkit-map:end -->`n", (New-Object Text.UTF8Encoding($false)))
+    $mixedOutput = & $powerShell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $mapPath doctor -Project $mixedCaseProject -MapFile $mapFile -Json
+    $mixed = $mixedOutput | Out-String | ConvertFrom-Json
+    $mixedIntegration = @($mixed.checks | Where-Object { $_.name -eq 'integration' })
+    Check 'AGENTS.md 里的大小写混合路径也应判定为已集成' ($mixedIntegration.Count -eq 1 -and $mixedIntegration[0].ok)
 
     # 不同 shell 的 PATH 不同不代表完整扫描过期；这里只改临时地图快照。
     $fixtureMap = [IO.File]::ReadAllText($mapFile) | ConvertFrom-Json

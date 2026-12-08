@@ -95,7 +95,7 @@ try {
     # 取不到官方值时拒绝下载（不调用下载器）
     $WhatIf = $false
     $script:downloads = 0
-    function Invoke-WebRequest { param($Uri, $OutFile, [switch]$UseBasicParsing) $script:downloads++; throw '不应该下载' }
+    function Invoke-WebRequest { param($Uri, $OutFile, [switch]$UseBasicParsing, $TimeoutSec = 0) $script:downloads++; throw '不应该下载' }
     $env:TOOLCHAIN_ROOT = Join-Path $scratch 'warehouse'
     $env:PATH = ''
     $Recipes['fake'] = $noSums

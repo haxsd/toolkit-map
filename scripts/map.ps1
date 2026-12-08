@@ -41,8 +41,9 @@ param(
 
     [switch]$Json,                           # 机器可读输出（agent 用这个）
     [switch]$SkipScan,                       # find 用：地图里没有时不去现场搜
-    [switch]$WhatIf,                         # install 用：只打印要做什么
-    [switch]$Bundle                          # doctor 用：附带可提交 issue 的脱敏摘要
+    [switch]$WhatIf,                         # install / setup 用：只打印要做什么
+    [switch]$Bundle,                         # doctor 用：附带可提交 issue 的脱敏摘要
+    [switch]$AllowInsecureHttp               # install 用：显式允许 http:// 直链（默认只收 https）
 )
 
 $ErrorActionPreference = 'Stop'
@@ -79,7 +80,7 @@ $CommonToolNames = @(
     'jq', 'yq', 'rg', 'fd', 'fzf', 'bat', 'curl', 'wget', 'openssl', 'make', 'cmake', 'ninja',
     'ffmpeg', 'magick', '7z', 'sqlite3', 'mysql', 'psql', 'redis-cli',
     # 工具管理器本身也是工具（"我用的那套管理器在哪儿、什么版本"同样要能查）
-    'mise', 'winget', 'scoop', 'choco', 'nvm', 'fnm', 'volta', 'asdf', 'conda', 'pipx', 'poetry',
+    'mise', 'winget', 'scoop', 'choco', 'nvm', 'fnm', 'volta', 'asdf',
     # 日常会用到的通用命令
     'powershell', 'pwsh', 'bash', 'tar', 'ssh', 'scp', 'vim', 'nvim', 'code', 'unzip', 'ncat',
     # 逆向 / 安全（本机用户的工作范围，值得进地图）
@@ -94,14 +95,17 @@ $script:MapScriptPath = $PSCommandPath
 $script:MaxAgeHoursExplicit = $PSBoundParameters.ContainsKey('MaxAgeHours')
 . (Join-Path $PSScriptRoot 'toolkit-common.ps1')
 . (Join-Path $PSScriptRoot 'map-core.ps1')
-$script:ToolCatalog = (ConvertTo-HashtableDeep ([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'tools.json')) | ConvertFrom-Json)).tools
-
+# 只读一次 tools.json：它同时提供工具适配器（tools）与 portable 配方（recipes）。
+$script:ToolCatalog = $null
+$Recipes = @{}
+$script:ToolsConfig = (ConvertTo-HashtableDeep ([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'tools.json')) | ConvertFrom-Json))
+$script:ToolCatalog = $script:ToolsConfig.tools
 # portable 归档的来源。两种形态：
 #   · GitHub 发布：repo + tag + asset 三段模板。tag 与资产文件名的 v 前缀经常不一致
 #     （jadx 的 tag 是 v1.5.6，资产却叫 jadx-1.5.6.zip），所以模板分开写、版本号按裸版本处理。
 #   · 固定 URL：配方钉死带版本号的官方地址、版本与 SHA256（如 Google 的 platform-tools），
 #     不使用"永远指向最新"的地址——那种地址的内容会变，无法预先核对校验值。
-$Recipes = (ConvertTo-HashtableDeep ([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'tools.json')) | ConvertFrom-Json)).recipes
+if ($script:ToolsConfig.recipes) { $Recipes = $script:ToolsConfig.recipes }
 
 # ---------- 网络访问：容忍"证书吊销服务器不可达"的机器 ----------
 #
@@ -299,6 +303,34 @@ function Find-NewInstalledExecutable {
     }
 }
 
+function Expand-ZipArchiveSafe {
+    # 不用 Expand-Archive：它的行为随宿主版本变化，而且不拦 Zip Slip。
+    # 归档里的条目名可以写成 ..\..\x.exe，直接解压就会写到目标目录之外。
+    # 这里逐个条目算规范化后的目标路径，越界一律拒绝（invalid_path 是既有状态，不新增字面量）。
+    param([string]$ZipPath, [string]$DestPath)
+    Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction SilentlyContinue
+    $root = [IO.Path]::GetFullPath($DestPath)
+    [void][IO.Directory]::CreateDirectory($root)
+    $rootPrefix = $root.TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
+    $archive = [IO.Compression.ZipFile]::OpenRead($ZipPath)
+    try {
+        foreach ($entry in $archive.Entries) {
+            $relative = $entry.FullName -replace '/', [string][IO.Path]::DirectorySeparatorChar
+            if (-not $relative -or $relative -match '^[\\\\/]+$') { continue }
+            $target = [IO.Path]::GetFullPath([IO.Path]::Combine($root, $relative))
+            if (-not ($target.StartsWith($rootPrefix, [StringComparison]::OrdinalIgnoreCase))) {
+                Throw-MapError 'invalid_path' "归档条目越出解压目录，已拒绝：$($entry.FullName)"
+            }
+            if ($relative.EndsWith([string][IO.Path]::DirectorySeparatorChar)) {
+                [void][IO.Directory]::CreateDirectory($target)
+                continue
+            }
+            $parent = Split-Path $target -Parent
+            if ($parent) { [void][IO.Directory]::CreateDirectory($parent) }
+            [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $target, $true)
+        }
+    } finally { $archive.Dispose() }
+}
 function Invoke-Install {
     if (-not $Tool) { throw "用法：map.ps1 install <tool>@<版本|latest>（或 install <tool> -Url <zip 直链> [-Sha256 <校验值>]，或 install <tool> -Via winget）" }
     $existingMap = Read-Map # 先验证地图，不能装完才发现地图损坏。
@@ -349,7 +381,8 @@ function Invoke-Install {
             foreach ($c in $cands) {
                 # 只有本次新出现的文件才标注为 winget 安装；PATH 上原有的同名副本照常登记、不改说明。
                 if ($freshPaths -contains $c.path) { $c.note = 'winget 安装（不在统一仓库）；升级/卸载交给 winget' }
-                if (-not (@($map.tools[$name].candidates) | Where-Object { $_.path -eq $c.path })) {
+                $cKey = Get-ToolkitNormalizedPath $c.path
+                if (-not (@($map.tools[$name].candidates) | Where-Object { $_.path -and (Get-ToolkitNormalizedPath $_.path) -eq $cKey })) {
                     $map.tools[$name].candidates = @($map.tools[$name].candidates) + @($c)
                 }
             }
@@ -411,6 +444,19 @@ function Invoke-Install {
 
     Write-MapMessage "将把 $name $(if ($ver) { $ver } else { '(版本装完探测)' }) 装到仓库：$(Join-Path $root $name)" -ForegroundColor Cyan
     Write-MapMessage "  下载：$url" -ForegroundColor DarkGray
+    # 只接受 https。http 需要显式开关（内网镜像场景），其他 scheme（file/ftp/...）一律拒绝：
+    # 配方与 GitHub 直链都是 https，突然变成别的协议只可能是链接被篡改或参数写错。
+    $parsedUri = $null
+    if (-not [Uri]::TryCreate("$url", [UriKind]::Absolute, [ref]$parsedUri) -or -not $parsedUri.IsAbsoluteUri) {
+        Throw-MapError 'invalid_argument' "无法识别的下载地址：$url"
+    }
+    $scheme = $parsedUri.Scheme.ToLowerInvariant()
+    if ($scheme -eq 'http') {
+        if (-not $AllowInsecureHttp) { Throw-MapError 'invalid_argument' '下载地址必须是 https；如确实需要明文 http，请显式加 -AllowInsecureHttp。' }
+        Write-MapWarning '按 -AllowInsecureHttp 使用明文 http 下载；SHA256 校验仍是最后的完整性保障。'
+    } elseif ($scheme -ne 'https') {
+        Throw-MapError 'invalid_argument' "不支持的下载地址协议：$scheme（只允许 https，或显式 -AllowInsecureHttp 的 http）。"
+    }
     if ($ver -and $WhatIf) {
         $knownTarget = Join-Path (Join-Path $root $name) $ver
         if (Test-Path -LiteralPath $knownTarget) {
@@ -459,18 +505,25 @@ function Invoke-Install {
     $finalValidated = $false
     try {
         $zip = Join-Path $stage 'pkg.zip'
-        Invoke-NetRetry -What "下载 $url" -Action { Invoke-WebRequest -Uri $url -OutFile $zip -UseBasicParsing }
+        Invoke-NetRetry -What "下载 $url" -Action { Invoke-WebRequest -Uri $url -OutFile $zip -UseBasicParsing -TimeoutSec 300 }
         Assert-ArchiveSha256 -ArchivePath $zip -Expected $integrity.sha256
         if ($fromRecipe) { Assert-ArchiveSha1 -ArchivePath $zip -Expected "$($recipe.sha1)" }
         $extract = Join-Path $stage 'x'
-        Expand-Archive -LiteralPath $zip -DestinationPath $extract -Force
+        Expand-ZipArchiveSafe -ZipPath $zip -DestPath $extract
 
-        # 归档里往往多一层同名目录，压平一层，保证 <仓库>/<工具>/<版本>/<文件> 的布局稳定
+        # 归档里往往多一层同名目录，压平一层，保证 <仓库>/<工具>/<版本>/<文件> 的布局稳定。
+        # 中转一层再移：foo/foo/tool.cmd 这类归档里，`Move-Item $inner\* $extract -Force` 会在
+        # 遇到同名目录时把内容移到错误的位置（甚至覆盖），用全新目录中转就没有碰撞。
         $entries = @(Get-ChildItem -LiteralPath $extract -Force)
         if ($entries.Count -eq 1 -and $entries[0].PSIsContainer) {
             $inner = $entries[0].FullName
-            foreach ($f in (Get-ChildItem -LiteralPath $inner -Force)) { Move-Item -LiteralPath $f.FullName -Destination $extract -Force }
-            Remove-Item -LiteralPath $inner -Recurse -Force -ErrorAction SilentlyContinue
+            $flatStaging = Join-Path $stage ('flatten-' + [guid]::NewGuid().ToString('N'))
+            [void][IO.Directory]::CreateDirectory($flatStaging)
+            foreach ($f in (Get-ChildItem -LiteralPath $inner -Force)) {
+                Move-Item -LiteralPath $f.FullName -Destination (Join-Path $flatStaging $f.Name) -Force
+            }
+            Remove-Item -LiteralPath $extract -Recurse -Force -ErrorAction SilentlyContinue
+            Move-Item -LiteralPath $flatStaging -Destination $extract
         }
 
         # 找可执行文件：配方给的是相对路径；没配方就挑一个与工具同名的
@@ -525,7 +578,9 @@ function Invoke-Install {
         $map = Read-Map
         if ($null -eq $map) { $map = @{ schemaVersion = 2; warehouse = $root; tools = @{}; settings = @{ maintenance = Get-DefaultMaintenancePolicy } } }
         if (-not $map.tools.ContainsKey($name)) { $map.tools[$name] = @{ preferred = ''; candidates = @() } }
-        $map.tools[$name].candidates = @($map.tools[$name].candidates) + @($c)
+        # 同一规范路径只应有一条候选：重复登记会让 find 返回重复项，也会让 preferred 指向失效副本。
+        $finalKey = Get-ToolkitNormalizedPath $finalExe
+        $map.tools[$name].candidates = @(@($map.tools[$name].candidates) | Where-Object { -not $_.path -or (Get-ToolkitNormalizedPath $_.path) -ne $finalKey }) + @($c)
         $map.tools[$name].preferred = $c.id
         $map.tools[$name].preferredPath = $finalExe
         Save-Map $map
@@ -548,7 +603,7 @@ function Invoke-Install {
 $mapMutex = $null
 $script:MapSummaryWarning = ''
 try {
-    if ($Action.ToLowerInvariant() -in @('scan', 'add', 'update', 'install', 'setup')) {
+    if ($Action.ToLowerInvariant() -in @('scan', 'add', 'update', 'install', 'setup') -and -not $WhatIf) {
         Assert-MapWritePath
         $mapMutex = Enter-MapLock
     }

@@ -92,6 +92,22 @@ const PROJECT_PROPERTY = {
   description: 'Absolute path to the project whose declaration files should be read. Defaults to TOOLKIT_MAP_PROJECT or the server working directory.'
 };
 
+// Read-only Resource：客户端可以把整段 JSON 贴出去，所以内容全部经用户名脱敏。
+export const SUMMARY_RESOURCE_URI = 'toolkit://map/summary';
+
+export const RESOURCES = [
+  {
+    uri: SUMMARY_RESOURCE_URI,
+    name: 'toolkit-map-summary',
+    title: 'Redacted local tool map summary',
+    description: [
+      'Read-only, username-redacted overview of the local tool map: map freshness, one row per canonical',
+      'tool (preferred version/source/redacted path, verification, candidate counts) and census warnings.',
+      'Contains no absolute user paths and never starts a probe or a shell.'
+    ].join(' '),
+    mimeType: 'application/json'
+  }
+];
 export const TOOLS = [
   {
     name: 'toolkit_find',
@@ -155,6 +171,11 @@ export const TOOLS = [
         rulesFile: {
           type: 'string',
           description: 'Optional absolute path to the rule file to inspect instead of <project>/AGENTS.md.'
+        },
+        bundle: {
+          type: 'boolean',
+          default: false,
+          description: 'When true, include a redacted diagnostic bundle suitable for issue reports.'
         }
       },
       additionalProperties: false

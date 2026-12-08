@@ -29,6 +29,13 @@ $cases = @(
     @('9.9.9', '^9', $true), @('10.0.0', '^9', $false), @('99.0.0', '~99.9', $false), @('99.9.1', '~99.9', $true),
     # 多个候选
     @('20.1.0', '^18 || ^20 || ^22', $true), @('19.0.0', '^18 || ^20', $false), @('22.0.0', '20,22', $true),
+    # 逗号双语义：任一带比较符时是 AND（>=18,<22），全为纯版本号时是 OR（20,22）
+    @('20.0.0', '20,22', $true), @('21.0.0', '20,22', $false),
+    @('24.0.0', '>=18,<22', $false), @('14.0.0', '>=18,<22', $false), @('20.1.0', '>=18,<22', $true),
+    @('3.11.0', '>=3.9, !=3.11.0, <3.13', $false), @('3.11.5', '>=3.9, !=3.11.0, <3.13', $true),
+    @('3.12.0', '>=3.9, !=3.11.0, <3.13', $true), @('3.13.0', '>=3.9, !=3.11.0, <3.13', $false),
+    # != 对部分版本表示"不落在这个前缀区间里"
+    @('3.11.5', '!=3.11', $false), @('3.12.0', '!=3.11', $true),
     # 超长数字段：不能抛异常，按数值比较
     @('1.2.20240101123456', '1.2', $true), @('1.2.20240101123456', '1.2.20240101123456', $true),
     @('1.2.20240101123456', '>=1.2.3', $true), @('1.2.99999999999999999999', '<1.3', $true), @('100000000000.0.0', '^99999999999', $false),
@@ -311,6 +318,110 @@ try {
     Check '仓库里的 shim 仍应报 MISSING' (@($warningResults.shim).Count -eq 1)
 } finally {
     if ([IO.Directory]::Exists($warehouseFixture)) { [IO.Directory]::Delete($warehouseFixture, $true) }
+}
+
+# ---------- 5. 宿主运行时目录识别 ----------
+# 只认具体的宿主目录名；C:\Users\idea\node.exe 这类只是"名字里带 idea"的路径不能误杀。
+Check 'Codex 运行时缓存应识别为宿主运行时' (Test-ToolkitHostRuntimePath 'C:\Users\u\.cache\codex-runtimes\x\node.exe')
+Check '普通用户目录 idea 不应被当成 IDE' (-not (Test-ToolkitHostRuntimePath 'C:\Users\idea\node.exe'))
+Check '前缀相近的 Xcache 不应命中 .cache 规则' (-not (Test-ToolkitHostRuntimePath 'C:\Users\u\Xcache\codex-runtimes\node.exe'))
+
+# ---------- 6. 声明文件解析 ----------
+# 每种声明格式一个最小 fixture；返回 { tools = hashtable; unsupported = string[] }。
+$declarationFixture = Join-Path ([IO.Path]::GetTempPath()) ('toolkit-decl-' + [guid]::NewGuid().ToString('N'))
+try {
+    [void][IO.Directory]::CreateDirectory($declarationFixture)
+
+    $miseFile = Join-Path $declarationFixture 'mise.toml'
+    [IO.File]::WriteAllText($miseFile, "[tools]`nnode = [`"20`", `"22`"]#comment`npython = { version = `"3.12`" }`n")
+    $miseData = Read-ToolkitDeclaredTools $miseFile
+    Check "mise 数组应解析为 OR 要求，实际 '$($miseData.tools.node)'" ($miseData.tools.node -eq '20 || 22')
+    Check "mise 单行内联表应取 version，实际 '$($miseData.tools.python)'" ($miseData.tools.python -eq '3.12')
+
+    $emptyNvmrc = Join-Path $declarationFixture '.nvmrc'
+    [IO.File]::WriteAllText($emptyNvmrc, "# 只有注释`n`n")
+    $nvmrcData = Read-ToolkitDeclaredTools $emptyNvmrc
+    Check '空 .nvmrc 不应产生版本约束' ($nvmrcData.tools.Count -eq 0 -and $nvmrcData.unsupported.Count -eq 0)
+
+    $pyprojectFile = Join-Path $declarationFixture 'pyproject.toml'
+    [IO.File]::WriteAllText($pyprojectFile, "[project]`nname = `"x`"`nrequires-python = `">=3.10`"`n")
+    $pyprojectData = Read-ToolkitDeclaredTools $pyprojectFile
+    Check "pyproject requires-python 应成为 python 约束，实际 '$($pyprojectData.tools.python)'" ($pyprojectData.tools.python -eq '>=3.10')
+
+    # 没有 requires-python 不是"无法判定"，只是没有约束。
+    [IO.File]::WriteAllText($pyprojectFile, "[project]`nname = `"x`"`n")
+    $pyprojectEmpty = Read-ToolkitDeclaredTools $pyprojectFile
+    Check '缺少 requires-python 不应报 unsupported' ($pyprojectEmpty.tools.Count -eq 0 -and $pyprojectEmpty.unsupported.Count -eq 0)
+
+    $goModFile = Join-Path $declarationFixture 'go.mod'
+    [IO.File]::WriteAllText($goModFile, "module example.com/x`n`ngo 1.21`n`ntoolchain go1.22.5`n")
+    $goModData = Read-ToolkitDeclaredTools $goModFile
+    Check "go.mod 的 toolchain 应优先于 go 指令，实际 '$($goModData.tools.go)'" ($goModData.tools.go -eq '1.22.5')
+
+    $rustFile = Join-Path $declarationFixture 'rust-toolchain.toml'
+    [IO.File]::WriteAllText($rustFile, "[toolchain]`nchannel = `"1.80.0`"`n")
+    $rustData = Read-ToolkitDeclaredTools $rustFile
+    Check "rust-toolchain.toml 应同时约束 rustc 与 cargo，实际 '$($rustData.tools.rustc)' / '$($rustData.tools.cargo)'" ($rustData.tools.rustc -eq '1.80.0' -and $rustData.tools.cargo -eq '1.80.0')
+
+    $globalJsonFile = Join-Path $declarationFixture 'global.json'
+    [IO.File]::WriteAllText($globalJsonFile, '{"sdk":{"version":"8.0.100"}}')
+    $globalJsonData = Read-ToolkitDeclaredTools $globalJsonFile
+    Check "global.json 的 sdk.version 应成为 dotnet 约束，实际 '$($globalJsonData.tools.dotnet)'" ($globalJsonData.tools.dotnet -eq '8.0.100')
+
+    # 单行版本文件：.java-version 是 asdf 生态里最常见的 Java 声明。
+    $javaVersionFile = Join-Path $declarationFixture '.java-version'
+    [IO.File]::WriteAllText($javaVersionFile, "21.0.2`n")
+    $javaVersionData = Read-ToolkitDeclaredTools $javaVersionFile
+    Check "单行 .java-version 应成为 java 约束，实际 '$($javaVersionData.tools.java)'" ($javaVersionData.tools.java -eq '21.0.2')
+
+    # uv / pyenv 的多行 .python-version 表示“任一可用”，不能只取第一行。
+    $pythonVersionFile = Join-Path $declarationFixture '.python-version'
+    [IO.File]::WriteAllText($pythonVersionFile, "3.12.1`n3.11.9`n")
+    $pythonVersionData = Read-ToolkitDeclaredTools $pythonVersionFile
+    Check "多行 .python-version 应变成 OR 要求，实际 '$($pythonVersionData.tools.python)'" ($pythonVersionData.tools.python -eq '3.12.1 || 3.11.9')
+
+    # mise 官方优先级：mise.local.toml 覆盖同目录的 mise.toml。
+    $localSub = Join-Path $declarationFixture 'local-override'
+    [void][IO.Directory]::CreateDirectory($localSub)
+    [IO.File]::WriteAllText((Join-Path $declarationFixture 'mise.toml'), "[tools]`nnode = `"20.0.0`"`n")
+    [IO.File]::WriteAllText((Join-Path $localSub 'mise.local.toml'), "[tools]`nnode = `"22.0.0`"`n")
+    $localDeclarations = @(Get-ToolkitDeclarations -Project $localSub)
+    $localFirst = if ($localDeclarations.Count -gt 0) { $localDeclarations[0] } else { $null }
+    Check '声明顺序：mise.local.toml 应排在 mise.toml 之前' ($localFirst -and "$($localFirst.path)".EndsWith('mise.local.toml')) "首条声明：$($localFirst.path)"
+    Check "mise.local.toml 的 node 版本应生效，实际 '$($localFirst.tools.node)'" ($localFirst.tools.node -eq '22.0.0')
+} finally {
+    if ([IO.Directory]::Exists($declarationFixture)) { [IO.Directory]::Delete($declarationFixture, $true) }
+}
+
+# ---------- 7. 仓库扫描不能只返回第一个声明工具 ----------
+# 旧实现命中一个工具就 return，后面的声明工具永远查不到。
+$multiFixture = Join-Path ([IO.Path]::GetTempPath()) ('toolkit-multi-' + [guid]::NewGuid().ToString('N'))
+try {
+    foreach ($pair in @(@('rg', '14.1.0'), @('jadx', '1.5.0'))) {
+        $dir = Join-Path $multiFixture ($pair[0] + '\' + $pair[1])
+        [void][IO.Directory]::CreateDirectory($dir)
+        [IO.File]::WriteAllText((Join-Path $dir ($pair[0] + '.cmd')), "# fixture")
+    }
+    $multiResults = & {
+        if ($warehouseVersionDefinition) { . ([scriptblock]::Create($warehouseVersionDefinition.Extent.Text)) }
+        if ($warehouseRecordsDefinition) { . ([scriptblock]::Create($warehouseRecordsDefinition.Extent.Text)) }
+        if (-not (Get-Command Get-WarehouseToolVersion -ErrorAction SilentlyContinue)) {
+            function Get-WarehouseToolVersion { param($Tool, $ExePath) return '' }
+        }
+        if (-not (Get-Command Get-WarehouseToolRecords -ErrorAction SilentlyContinue)) {
+            function Get-WarehouseToolRecords { param($ToolNames, $Root) return @() }
+        }
+        function Test-DirQuick { param($Path) return [IO.Directory]::Exists($Path) }
+        function Test-FileQuick { param($Path) return [IO.File]::Exists($Path) }
+        function Get-SubDirectories { param($Dir) if ([IO.Directory]::Exists($Dir)) { return [IO.Directory]::GetDirectories($Dir) } return @() }
+        function Test-RealExecutable { param($Path) return [IO.File]::Exists($Path) }
+        function Invoke-ToolkitProbe { param([string]$Exe, [string[]]$Arguments) return @{ ok = $true; exitCode = 0; stdout = 'fixture 1.2.3'; stderr = '' } }
+        @(Get-WarehouseToolRecords -ToolNames @('rg', 'jadx') -Root $multiFixture)
+    }
+    $multiTools = @($multiResults | ForEach-Object { $_.tool })
+    Check "同一仓库内的多个声明工具都应被查到，实际 '$($multiTools -join ',')'" ($multiTools.Count -eq 2 -and $multiTools -contains 'rg' -and $multiTools -contains 'jadx')
+} finally {
+    if ([IO.Directory]::Exists($multiFixture)) { [IO.Directory]::Delete($multiFixture, $true) }
 }
 
 if ($fail -eq 0) { Write-Host "[通过] 版本比较与排序（$($cases.Count) 条要求用例，PowerShell $($PSVersionTable.PSVersion)）"; exit 0 }

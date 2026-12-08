@@ -65,10 +65,8 @@ Windows 上 `WindowsApps\python3.exe` 是 0 字节的商店应用执行别名：
 
 ## IDE 自带的运行时
 
-JetBrains 系 IDE 的安装目录里有 `jbr/`，里面是完整的 JDK，版本往往比用户自己装的还新。
-它们不注册到系统，裸命令永远看不到。地图会把它们标成 `ide-host`——
-**只在明确需要时用 -AllowIdeHost 选择**（比如临时验证新语法），不要默认当作项目的 JDK，
-否则构建会依赖某个 IDE 的私有安装。
+Codex（`.cache/codex-runtimes`、`AppData/Local/OpenAI/Codex`）、Claude Code（`.claude/*runtimes`）、Antigravity（`.antigravity`）、VS Code / Cursor / Windsurf 的 `resources/app/resources/helpers/` helper 运行时，以及 JetBrains 系 IDE 安装目录里的 `jbr/` 都是宿主私有运行时——即使版本往往比用户自己装的还新，也不该被默认当作项目的构建工具。它们全部由 `scripts/tools.json` 的 `classification.hostRuntimePatterns` 统一识别并标成 `ide-host`（每条规则都落在宿主自己的目录段上，避免误伤 `C:\Users\idea\node.exe` 这类用户目录）。
+**只在明确需要时用 -AllowIdeHost 选择**（比如临时验证新语法），不要默认当作项目的工具，否则构建会依赖某个宿主或 IDE 的私有安装。
 
 ## 已知平台差异
 
@@ -90,3 +88,10 @@ JetBrains 系 IDE 的安装目录里有 `jbr/`，里面是完整的 JDK，版本
   是 Windows 特有的写法。
 - **mise 纳管清单**：census.sh 读 `mise ls` 的文本（tool / version / requested），不带 installPath；
   可移植地解析 `mise ls --json` 需要 jq，而 census.sh 刻意不引入 jq。
+
+## 跨平台内核与 CLI
+
+除 Windows PowerShell 版（`scripts/map.ps1`）外，`core/`（零依赖 Node 18+ ESM 内核）与 `bin/toolkit-map.mjs` 把只读查询（`status` / `find` / `doctor`）及地图维护（`scan` / `update` / `add`）带到了 Windows / macOS / Linux：
+
+- **三平台管理器发现**：`core/discovery.mjs` 与 `scripts/tools.json`（v2）在三平台上按目录结构发现并归类 mise、nvm、fnm、uv、pyenv、rustup、SDKMAN（`.sdkman`）、Homebrew、scoop 与 conda 安装副本；
+- **两套写锁机制的边界**：Windows PowerShell 引擎（`scripts/map-core.ps1`）使用同一登录会话中的 `Local\` 命名系统互斥量（OS Mutex），而跨平台 Node 内核（`core/storage.mjs` 的 `withMapLock`）使用原子建锁文件（`.lock`，带 120s 过期和进程存活检查）并原子替换 JSON 地图与可选 Markdown 摘要。两套锁互相独立：在 Windows 上不要由两个进程分别走 PowerShell 与 `TOOLKIT_MAP_BACKEND=core` 并发写同一张 `map.json`（默认 `TOOLKIT_MAP_BACKEND=auto` 在 Windows 上会把写动作统一路由到 `map.ps1`，从而避开双锁并存问题）。

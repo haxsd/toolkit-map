@@ -118,6 +118,40 @@ test('stdio server reports parse errors as JSON-RPC errors', async () => {
 
   const response = await client.waitFor((message) => message.error?.code === -32700);
   assert.equal(response.id, null);
+  await client.close();
+});
+
+// 取消在途请求：客户端发 notifications/cancelled 后，server 必须杀掉
+// map.ps1 子进程、不回包，并继续服务后续请求。
+test('notifications/cancelled aborts the in-flight tool call', async (t) => {
+  if (process.platform !== 'win32') {
+    t.skip('map.ps1 只在 Windows 上可执行');
+    return;
+  }
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'toolkit-map-cancel-'));
+  const script = path.join(dir, 'slow-map.ps1');
+  fs.writeFileSync(script, 'Start-Sleep -Seconds 30\n', 'utf8');
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  const client = startServer({ TOOLKIT_MAP_SCRIPT: script });
+  const started = Date.now();
+
+  client.send({ jsonrpc: '2.0', id: 99, method: 'tools/call', params: { name: 'toolkit_status', arguments: {} } });
+  // 给 server 一点时间去 spawn 子进程，再取消。
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  client.send({
+    jsonrpc: '2.0',
+    method: 'notifications/cancelled',
+    params: { requestId: 99, reason: 'user cancelled' }
+  });
+  client.send({ jsonrpc: '2.0', id: 100, method: 'ping', params: {} });
+
+  const pong = await client.waitFor((message) => message.id === 100, 20000);
+  assert.ok(pong.result, '取消之后 server 仍应继续服务');
+
+  const elapsed = Date.now() - started;
+  assert.ok(elapsed < 25000, `取消应当尽快生效，实际 ${elapsed}ms`);
+  assert.equal(client.messages.some((message) => message.id === 99), false, '被取消的请求不应回包');
 
   await client.close();
 });

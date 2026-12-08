@@ -22,7 +22,7 @@ try {
     $env:TOOLCHAIN_ROOT = Join-Path $scratch 'warehouse'; $env:PATH = ''
     . (Join-Path $repo 'scripts\map.ps1') -Action help -MapFile (Join-Path $scratch 'map.json') -Json | Out-Null
     $Action = 'install'; $Url = 'https://example.invalid/test.zip'
-    function Invoke-WebRequest { param($Uri, $OutFile, [switch]$UseBasicParsing) Copy-Item -LiteralPath $script:Archive -Destination $OutFile }
+    function Invoke-WebRequest { param($Uri, $OutFile, [switch]$UseBasicParsing, $TimeoutSec = 0) Copy-Item -LiteralPath $script:Archive -Destination $OutFile }
     $script:Archive = Make-Package 'install-ok' '1.2.3'
     $Tool = 'install-ok'; $Version = '1.2.3'; $Sha256 = (Get-FileHash -LiteralPath $script:Archive -Algorithm SHA256).Hash
     $result = Invoke-Install
@@ -61,7 +61,7 @@ try {
     $Path = $external
     $null = Invoke-Add
     $downloadCalls = 0
-    function Invoke-WebRequest { param($Uri, $OutFile, [switch]$UseBasicParsing) $script:downloadCalls++; throw '不应该下载' }
+    function Invoke-WebRequest { param($Uri, $OutFile, [switch]$UseBasicParsing, $TimeoutSec = 0) $script:downloadCalls++; throw '不应该下载' }
     $result = Invoke-Install
     Assert ($result.status -eq 'already_available' -and $result.path -eq $external -and $script:downloadCalls -eq 0) '已有合适副本必须复用，不重复下载'
     # winget 兜底：键名规范化与参数校验；只登记本次新出现的文件，同名旧文件不冒充；多个新文件不猜。
@@ -120,7 +120,7 @@ try {
         return [pscustomobject]@{ assets = @([pscustomobject]@{ name = 'rtool-3.1.0.zip'; digest = $digest; browser_download_url = 'https://example.invalid/rtool-3.1.0.zip' }) }
     }
     $script:downloadCalls = 0
-    function Invoke-WebRequest { param($Uri, $OutFile, [switch]$UseBasicParsing) $script:downloadCalls++; Copy-Item -LiteralPath $script:Archive -Destination $OutFile }
+    function Invoke-WebRequest { param($Uri, $OutFile, [switch]$UseBasicParsing, $TimeoutSec = 0) $script:downloadCalls++; Copy-Item -LiteralPath $script:Archive -Destination $OutFile }
     $Tool = 'rtool@3.1.0'
     $script:RecipeDigest = ''
     $failed = $false
@@ -139,6 +139,57 @@ try {
     $result = Invoke-Install
     Assert ($result.ok -and $result.integrity.source -eq 'github-asset-digest' -and $result.integrity.sha256 -eq $script:RecipeDigest -and $result.version -eq '3.1.0') "配方安装应按官方 digest 校验后完成：$($result | ConvertTo-Json -Depth 5 -Compress)"
     $Recipes.Remove('rtool')
+    # 下载地址协议：默认只收 https；file:// 之类直接拒绝；http 需要显式 -AllowInsecureHttp。
+    $script:downloadCalls = 0
+    $Tool = 'scheme'; $Version = '1.0.0'; $Sha256 = ''; $script:Archive = Make-Package 'scheme' '1.0.0'
+    $Url = 'http://example.invalid/a.zip'
+    $failed = $false
+    try { $null = Invoke-Install } catch { $failed = ($_.Exception.Data['code'] -eq 'invalid_argument') }
+    Assert ($failed -and $script:downloadCalls -eq 0) '未加 -AllowInsecureHttp 的明文 http 地址必须拒绝且不下载'
+    $Url = 'file:///C:/a.zip'
+    $failed = $false
+    try { $null = Invoke-Install } catch { $failed = ($_.Exception.Data['code'] -eq 'invalid_argument') }
+    Assert ($failed -and $script:downloadCalls -eq 0) 'file:// 等非 http(s) 协议必须拒绝且不下载'
+
+    # Zip Slip：条目名可以写成 ..\escape.txt，直接解压会写到仓库之外，必须整体拒绝。
+    Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction SilentlyContinue
+    $slipDir = Join-Path $scratch 'slip-src'; [void][IO.Directory]::CreateDirectory($slipDir)
+    [IO.File]::WriteAllText((Join-Path $slipDir 'slip.cmd'), "@echo off`r`necho slip 1.0.0`r`nexit /b 0`r`n", [Text.Encoding]::ASCII)
+    $slipZip = Join-Path $scratch 'slip.zip'
+    if ([IO.File]::Exists($slipZip)) { [IO.File]::Delete($slipZip) }
+    $slipArchive = [IO.Compression.ZipFile]::Open($slipZip, 'Create')
+    try {
+        [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($slipArchive, (Join-Path $slipDir 'slip.cmd'), 'slip.cmd')
+        # 手工写入一个越界条目：条目路径本身就是攻击载荷。
+        $escapeEntry = $slipArchive.CreateEntry('..\..\escape.txt')
+        $writer = New-Object System.IO.StreamWriter($escapeEntry.Open())
+        try { $writer.Write('escaped') } finally { $writer.Dispose() }
+    } finally { $slipArchive.Dispose() }
+    $Url = 'https://example.invalid/slip.zip'; $Tool = 'slip'; $Version = '1.0.0'; $Sha256 = ''
+    $script:Archive = $slipZip
+    $failed = $false
+    try { $null = Invoke-Install } catch { $failed = ($_.Exception.Data['code'] -eq 'invalid_path') }
+    $escapeTargets = @(Get-ChildItem -LiteralPath $scratch -Recurse -File -Filter 'escape.txt' -ErrorAction SilentlyContinue)
+    Assert ($failed -and $escapeTargets.Count -eq 0 -and -not [IO.Directory]::Exists((Join-Path $env:TOOLCHAIN_ROOT 'slip'))) 'Zip Slip 条目必须被拒绝，且不能留下安装目录或越界文件'
+
+    # 归档里三层同名目录（foo/foo/foo.cmd）：压平不能因为同名目录碰撞而失败。
+    # 注意 exe 名必须与工具同名（安装按 BaseName 找可执行文件），所以用 foo/foo/foo.cmd + 工具名 foo。
+    $Recipes['foo'] = @{ exe = 'foo.cmd' }
+    $nestedDir = Join-Path $scratch 'nested-src\foo\foo'
+    [void][IO.Directory]::CreateDirectory($nestedDir)
+    [IO.File]::WriteAllText((Join-Path $nestedDir 'foo.cmd'), "@echo off`r`necho foo 1.0.0`r`nexit /b 0`r`n", [Text.Encoding]::ASCII)
+    $nestedZip = Join-Path $scratch 'nested.zip'
+    if ([IO.File]::Exists($nestedZip)) { [IO.File]::Delete($nestedZip) }
+    $nestedArchive = [IO.Compression.ZipFile]::Open($nestedZip, 'Create')
+    try {
+        [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($nestedArchive, (Join-Path $nestedDir 'foo.cmd'), 'foo/foo/foo.cmd')
+    } finally { $nestedArchive.Dispose() }
+    $Url = 'https://example.invalid/nested.zip'; $Tool = 'foo'; $Version = '1.0.0'; $Sha256 = ''
+    $script:Archive = $nestedZip
+    $nestedResult = Invoke-Install
+    $nestedTarget = Join-Path $env:TOOLCHAIN_ROOT 'foo\1.0.0'
+    Assert ($nestedResult.ok -and @(Get-ChildItem -LiteralPath $nestedTarget -Recurse -File -Filter 'foo.cmd').Count -ge 1) "归档里的同名嵌套目录应被压平安装：$($nestedResult | ConvertTo-Json -Depth 5 -Compress)"
+    $Recipes.Remove('foo')
     Write-Host '[通过] portable 安装暂存、校验、版本验证、失败回滚、已有副本复用、winget 兜底登记与配方官方校验'
 } finally {
     $env:TOOLCHAIN_ROOT = $oldRoot; $env:PATH = $oldPath

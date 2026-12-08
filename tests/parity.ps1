@@ -226,7 +226,11 @@ function Invoke-Bounded {
         Write-Host "  [注意] 子进程超过 $TimeoutSec 秒仍未返回，已终止：$Exe" -ForegroundColor Yellow
         return ''
     }
-    return (Get-Content -LiteralPath $outFile -Raw -ErrorAction SilentlyContinue)
+    # 必须显式 -Encoding UTF8：census.sh 输出的是 UTF-8（无 BOM）字节，
+    # 而 Windows PowerShell 5.1 的默认读法是系统 ANSI 代码页（中文机器上是
+    # GB2312），误解码会把中文告警变成乱码，其中个别字节还会被读成引号，
+    # 直接把 JSON 结构破坏掉——表现为"census.sh 没输出可解析的 JSON"。
+    return (Get-Content -LiteralPath $outFile -Raw -Encoding UTF8 -ErrorAction SilentlyContinue)
 }
 
 # Volta 的 image 是真实运行时目录，不应因 VOLTA_HOME 整棵树被当成 shim。

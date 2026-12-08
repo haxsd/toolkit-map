@@ -141,9 +141,9 @@ agent 只在 `autoAllowed:true` 时自动执行对应动作（默认只有定向
 
 ## 声明与选择
 
-优先级：`-Version` > 最近项目声明 > 父目录声明 > 全局声明。同一目录依次读取 mise.toml、.mise.toml、.tool-versions、.nvmrc、.node-version、.python-version、package.json engines。
+优先级：`-Version` > 最近项目声明 > 父目录声明 > 全局声明。同一目录按优先级依次读取 17 种多生态声明：`mise.local.toml`、`.mise.local.toml`、`mise.toml`、`.mise.toml`、`.mise\config.toml`、`.tool-versions`、`.nvmrc`、`.node-version`、`.python-version`、`.java-version`、`.sdkmanrc`、`rust-toolchain.toml`、`rust-toolchain`、`package.json`（`engines.node`）、`pyproject.toml`（`requires-python`）、`go.mod`、`global.json`，最后回退到全局 `MISE_CONFIG_FILE` / `MISE_CONFIG_DIR` / `~/.config/mise/config.toml` / `%APPDATA%/mise/config.toml` / `~/.tool-versions`。
 
-支持数值前缀（22、3.12）、完整版本、逗号/分号或 `||` 候选、数值通配符、`^`、`~` 和组合比较（`>=20 <23`）。latest/stable/system/any/* 表示不限制已验证版本，不会联网解析最新版本；LTS 别名等无法确定的要求会失败。带发行版前缀的 Java 要求必须能从候选路径或版本证实发行版。
+支持数值前缀（22、3.12）、完整版本、`||` 与 `;` 备选、数值通配符、`^`、`~` 和组合比较（`>=20 <23`）。逗号含义取决于内容：一旦任一侧带比较符、`^` 或 `~`（如 `>=18,<22`）即按 AND 处理；两侧均为纯版本号（如 `20,22`）时仍按 OR 处理。latest/stable/system/any/* 表示不限制已验证版本，不会联网解析最新版本；LTS 别名等无法确定的要求会失败。带发行版前缀的 Java 要求必须能从候选路径或版本证实发行版。
 
 部分版本比较遵循前缀范围：`<=22` 包含所有稳定的 22.x；`>22` 从 23.0.0 起；`=22.23` 包含稳定的 22.23.x。完整三段比较（如 `<=22.23.2`）仍按该版本边界判断。
 
@@ -153,15 +153,17 @@ agent 只在 `autoAllowed:true` 时自动执行对应动作（默认只有定向
 
 选取步骤：排除 shim、不可用与未验证文件，以及默认不允许的 IDE / 编辑器自带 / conda-env 副本 → 筛选项目要求 → 显式路径偏好 → 无版本要求时优先实际 PATH 默认 → 其余来源与版本确定性排序。若 PATH 默认是 shim、环境内部路径或未验证文件，可返回其他已验证候选，但依据标为 `available_candidate`，不会冒充 PATH 默认。规范名称有偏好时，别名使用同一偏好，历史别名记录保留。用户偏好不能绕过版本要求和护栏。`-Version` 只覆盖版本声明，指定的 `-Project` 仍须存在，避免返回不存在的工作目录。
 
-## MCP 适配器
+## MCP 适配器与跨平台 CLI
 
-`mcp/server.mjs` 是零依赖的 Node 18+ stdio 适配器，提供三个严格只读的查询工具，内部调用本页的 `map.ps1 -Json`（另有三个默认预览的维护工具，见下）：
+`mcp/server.mjs` 是零依赖的 Node 18+ stdio 适配器，提供三个严格只读的查询工具（另有三个默认预览的维护工具，见下）以及只读 Resource `toolkit://map/summary`。只读查询、`toolkit://map/summary` 与非 Windows 写动作默认走 `core/` 原生内核（不启动 PowerShell）；Windows 写动作默认走 `scripts/map.ps1 -Json`，可通过 `TOOLKIT_MAP_BACKEND=auto|core|powershell` 切换。同一套内核还通过 `bin/toolkit-map.mjs` 暴露跨平台 CLI（`node bin/toolkit-map.mjs status|find|doctor|scan|update|add --json`）：
 
 | 工具 | 对应动作 | 说明 |
 |---|---|---|
 | `toolkit_find` | `find` | `tool` 必填；`project`、`version` 可选；不执行新候选、不写地图；新候选需显式维护验证 |
 | `toolkit_status` | `status` | 无参数 |
-| `toolkit_doctor` | `doctor` | `project`、`rulesFile` 可选 |
+| `toolkit_doctor` | `doctor` | `project`、`rulesFile`、`bundle` 可选；`bundle:true` 返回用户名脱敏的诊断包 |
+
+`toolkit://map/summary` 通过 `resources/list` / `resources/read` 提供，零 spawn 返回用户名脱敏后的地图新鲜度、逐规范工具摘要及告警，详情见 [MCP 接入](mcp.md#协议支持)。
 
 返回的 `structuredContent` 是地图结果对象本身；`ok:false` 时 MCP 工具结果同时带 `isError:true`，不降级、不安装。
 
@@ -219,9 +221,9 @@ MCP 还提供显式维护工具（默认只预览，`confirm:true` 才请求执�
 
 统一仓库默认位于用户目录下的 `toolchains`，由 `TOOLCHAIN_ROOT` 覆盖；portable 暂存使用当前进程的 `TEMP`。管理器的数据/缓存目录不受 `TOOLCHAIN_ROOT` 控制。大工具下载前询问位置属于 agent 接入规则，CLI 不自动估算体积或交互拦截；详见 [存储与大工具安装](storage.md)。
 
-`scripts/tools.json` 定义 aliases、warehouseNames、locations 安装位置提示、probe 参数数组、可选 versionPattern，以及 portable recipes。未知工具仅尝试 `--version`；不盲试裸 `version`。为不支持该参数的工具添加适配器。
+`scripts/tools.json`（v2）在原有的 `aliases`、`warehouseNames`、`locations` 安装位置提示、`probe` 参数数组、可选 `versionPattern` 及 portable `recipes` 之外，新增 `classification`（`canonicalAliases`、`hostRuntimePatterns`、`managerSegments`）供 PowerShell 引擎与 `core/` 内核共同使用，确保宿主运行时与管理器目录分类规则单一来源、不漂移。未知工具仅尝试 `--version`；不盲试裸 `version`。为不支持该参数的工具添加适配器。
 
-内置 GitHub portable：gh、jadx、rg（ripgrep 别名）、fd；固定版本：adb（platform-tools 37.0.1，官方带版本号的地址）。当前资产为 Windows x64。配方安装下载前必须取得官方 SHA256：配方钉死的值、GitHub 发布资产的 digest 或上游校验文件（gh 的 checksums.txt、rg 的 .sha256）；都取不到时返回 `checksum_unavailable`，需用 `-Sha256` 给出从官方核实的值，且与官方值冲突时返回 `checksum_conflict`。adb 其他版本返回 `version_unavailable`，请用 `-Url` 与 `-Sha256`。自定义 zip 用 `-Url`，`-Sha256` 可校验归档。证书吊销服务器不可达时，仅 Windows PowerShell 5.1 且本进程开启吊销检查时临时关闭吊销检查重试一次；PowerShell 7 不做这种重试。目录名不能含路径；已有合适的已验证副本优先复用，其他已有目标拒绝覆盖。下载工具须在暂存和最终目录均成功探测并满足要求版本后才完成安装；移动后验证失败会删除该次新建目标，不登记失败副本。若工具已通过最终验证但地图写入失败，保留可用工具，通过 `add` 或 `scan` 恢复登记，不重复下载。没有可执行文件或版本验证失败时返回失败。
+内置 GitHub portable：gh、jadx、rg（ripgrep 别名）、fd；固定版本：adb（platform-tools 37.0.1，官方带版本号的地址）。当前资产为 Windows x64。配方安装下载前必须取得官方 SHA256：配方钉死的值、GitHub 发布资产的 digest 或上游校验文件（gh 的 checksums.txt、rg 的 .sha256）；都取不到时返回 `checksum_unavailable`，需用 `-Sha256` 给出从官方核实的值，且与官方值冲突时返回 `checksum_conflict`。adb 其他版本返回 `version_unavailable`，请用 `-Url` 与 `-Sha256`。自定义 zip 用 `-Url`（默认仅允许 `https://`，并在解压时校验条目规范化目标路径防 Zip Slip 越界写入），`-Sha256` 可校验归档。证书吊销服务器不可达时，仅 Windows PowerShell 5.1 且本进程开启吊销检查时临时关闭吊销检查重试一次；PowerShell 7 不做这种重试。目录名不能含路径；已有合适的已验证副本优先复用，其他已有目标拒绝覆盖。下载工具须在暂存和最终目录均成功探测并满足要求版本后才完成安装；移动后验证失败会删除该次新建目标，不登记失败副本。若工具已通过最终验证但地图写入失败，保留可用工具，通过 `add` 或 `scan` 恢复登记，不重复下载。没有可执行文件或版本验证失败时返回失败。
 
 winget 是显式安装动作，通过找到的绝对入口调用，跳过 shim 安装器；商店执行别名可在明确的 winget 安装动作中被调用。安装位置由 winget 决定，升级卸载交给 winget。安装成功但无法发现文件会返回 installed_not_discovered，不能把它报告为完整成功。
 

@@ -118,9 +118,38 @@ function Write-AtomicUtf8 {
     $temp = Join-Path $dir ('.' + [IO.Path]::GetFileName($Path) + '.' + [guid]::NewGuid().ToString('N') + '.tmp')
     try {
         [IO.File]::WriteAllText($temp, $Content, (New-Object Text.UTF8Encoding $true))
-        if ([IO.File]::Exists($Path)) { [IO.File]::Replace($temp, $Path, [System.Management.Automation.Language.NullString]::Value) }
-        else { [IO.File]::Move($temp, $Path) }
+        # 替换是瞬时的，但其他进程正在读它时 Windows 会短暂拒绝共享冲突；
+        # 直接失败会把一次有效的写入报成错误，退避重试三次即可覆盖。
+        $delays = @(50, 100, 200)
+        for ($attempt = 0; ; $attempt++) {
+            try {
+                if ([IO.File]::Exists($Path)) { [IO.File]::Replace($temp, $Path, [System.Management.Automation.Language.NullString]::Value) }
+                else { [IO.File]::Move($temp, $Path) }
+                break
+            } catch [IO.IOException], [UnauthorizedAccessException] {
+                if ($attempt -ge $delays.Count) { throw }
+                Start-Sleep -Milliseconds $delays[$attempt]
+            }
+        }
     } finally { if ([IO.File]::Exists($temp)) { [IO.File]::Delete($temp) } }
+}
+# 地图年龄（小时）。旧写法直接用"现在减字符串"：PS7 的 ConvertFrom-Json 会提前把 ISO
+# 串转成 DateTime，非 UTC 时区下两边日期、时间差都会偏。统一用 UTC ticks 做差。
+function Get-MapAgeHours {
+    param($Timestamp)
+    $ticks = ConvertTo-MapTimestampTicks $Timestamp
+    if ($null -eq $ticks) { return $null }
+    return ([DateTime]::UtcNow.Ticks - [int64]$ticks) / [double][TimeSpan]::TicksPerHour
+}
+# 当前进程 PATH 的规范化目录缓存：一次 find 里 New-Candidate 会被调几十次，
+# 每次都拆一遍 PATH 是白烧 CPU（PATH 在一次调用内不会变）。
+$script:PathDirsCache = @{ source = $null; dirs = $null }
+function Get-NormalizedPathDirs {
+    if ($null -eq $script:PathDirsCache.dirs -or $script:PathDirsCache.source -ne $env:PATH) {
+        $script:PathDirsCache.source = $env:PATH
+        $script:PathDirsCache.dirs = @($env:PATH -split ';' | Where-Object { $_.Trim() } | ForEach-Object { Get-ToolkitNormalizedPath $_ })
+    }
+    return ,$script:PathDirsCache.dirs
 }
 function Enter-MapLock {
     # OS mutex 在 read-modify-write 全程持有；崩溃后由系统释放，没有陈旧 lock 文件。
@@ -209,10 +238,12 @@ function Get-CandidateSource {
     param([string]$P)
     if (Test-ToolkitUnderRoot $P (Get-WarehouseRoot)) { return 'warehouse' }
     $miseRoot = if ($env:MISE_DATA_DIR) { $env:MISE_DATA_DIR } else { Join-Path $env:LOCALAPPDATA 'mise' }
-    if ((Test-IsShimPath $P) -or (Test-ToolkitUnderRoot $P $miseRoot) -or $P -match '(?i)[\\/](nvm|fnm|volta|asdf|pyenv|scoop)[\\/]') { return 'manager' }
+    if ((Test-IsShimPath $P) -or (Test-ToolkitUnderRoot $P $miseRoot) -or $P -match (Get-ToolkitManagerSegmentPattern)) { return 'manager' }
     if ($P -match '(?i)[\\/]envs[\\/][^\\/]+[\\/]') { return 'conda-env' }
     if ($P -match '(?i)miniconda|anaconda|miniforge') { return 'conda-base' }
-    if ((Test-ToolkitHostRuntimePath $P) -or $P -match '(?i)[\\/]jbr[\\/]|JetBrains|IntelliJ|PyCharm|IDEA') { return 'ide-host' }
+    # 宿主判定只在 toolkit-common.ps1 里维护一份：这里过去额外写了 `IDE` 这类宽泛正则，
+    # 把 C:\Users\x\idea\node.exe 这种用户自己的目录误判成了 IDE 自带运行时。
+    if (Test-ToolkitHostRuntimePath $P) { return 'ide-host' }
     if ($P -match '(?i)[\\/](Program Files(?: \(x86\))?|WindowsApps|Windows)[\\/]') { return 'system' }
     return 'manual'
 }
@@ -306,9 +337,48 @@ function Get-ManagerHits {
         Get-ChildItem -Path $pattern -File -ErrorAction SilentlyContinue |
             Where-Object { -not (Test-IsShimPath $_.FullName) } | ForEach-Object { $_.FullName }
     }
+    # 剩余几个常见管理器没有"工具/版本"两层结构，或版本目录名形态不统一，
+    # 用固定深度通配匹配。每一组都先用 Directory::Exists 剪枝，缺管理器时零开销。
+    $leaf = @('.exe', '.cmd', '.bat', '')
+    foreach ($ext in $leaf) {
+        $wildcards = New-Object System.Collections.Generic.List[string]
+        $nvmRoots = @($env:NVM_HOME)
+        if ($env:APPDATA) { $nvmRoots += Join-Path $env:APPDATA 'nvm' }
+        if ($Name -eq 'node') { foreach ($b in @($nvmRoots | Where-Object { $_ -and [IO.Directory]::Exists($_) } | Select-Object -Unique)) { $wildcards.Add((Join-Path $b "v*\$Name$ext")) } }
+        $uvRoots = @($env:UV_PYTHON_INSTALL_DIR)
+        if ($env:APPDATA) { $uvRoots += Join-Path $env:APPDATA 'uv\python' }
+        if ($env:LOCALAPPDATA) { $uvRoots += Join-Path $env:LOCALAPPDATA 'uv\python' }
+        if ($Name -eq 'python') { foreach ($b in @($uvRoots | Where-Object { $_ -and [IO.Directory]::Exists($_) } | Select-Object -Unique)) { $wildcards.Add((Join-Path $b "*\$Name$ext")) } }
+        $pyenvRoots = @($env:PYENV_ROOT)
+        if ($env:USERPROFILE) { $pyenvRoots += Join-Path $env:USERPROFILE '.pyenv\pyenv-win' }
+        if ($Name -eq 'python') { foreach ($b in @($pyenvRoots | Where-Object { $_ -and [IO.Directory]::Exists((Join-Path $_ 'versions')) } | Select-Object -Unique)) { $wildcards.Add((Join-Path $b "versions\*\$Name$ext")) } }
+        $rustupRoots = @($env:RUSTUP_HOME)
+        if ($env:USERPROFILE) { $rustupRoots += Join-Path $env:USERPROFILE '.rustup' }
+        if ($Name -in @('rustc', 'cargo')) { foreach ($b in @($rustupRoots | Where-Object { $_ -and [IO.Directory]::Exists((Join-Path $_ 'toolchains')) } | Select-Object -Unique)) { $wildcards.Add((Join-Path $b "toolchains\*\bin\$Name$ext")) } }
+        if ($Name -in @('java', 'javac')) {
+            foreach ($base in @($env:ProgramFiles, ${env:ProgramFiles(x86)}) | Where-Object { $_ -and [IO.Directory]::Exists($_) }) {
+                foreach ($vendor in @('Eclipse Adoptium', 'Java', 'Microsoft', 'Amazon Corretto', 'Zulu', 'Semeru')) {
+                    $vendorDir = Join-Path $base $vendor
+                    if ([IO.Directory]::Exists($vendorDir)) { $wildcards.Add((Join-Path $vendorDir "*\bin\$Name$ext")) }
+                }
+            }
+        }
+        if ($Name -eq 'go') {
+            $goDirs = @('C:\Go')
+            if ($env:ProgramFiles) { $goDirs += (Join-Path $env:ProgramFiles 'Go') }
+            if (${env:ProgramFiles(x86)}) { $goDirs += (Join-Path ${env:ProgramFiles(x86)} 'Go') }
+            foreach ($goDir in @($goDirs | Select-Object -Unique)) {
+                if ([IO.Directory]::Exists($goDir)) { $wildcards.Add((Join-Path $goDir "bin\$Name$ext")) }
+            }
+        }
+        foreach ($pattern in $wildcards) {
+            Get-ChildItem -Path $pattern -File -ErrorAction SilentlyContinue |
+                Where-Object { -not (Test-IsShimPath $_.FullName) } | ForEach-Object { $_.FullName }
+        }
+    }
 }
 function New-Candidate {
-    param([string]$P, [string]$VersionHint = '', [string]$IdPrefix = '', [switch]$NoProbe)
+    param([string]$P, [string]$VersionHint = '', [string]$IdPrefix = '', [switch]$NoProbe, [hashtable]$VerifiedSeeds = @{})
     $P = [IO.Path]::GetFullPath($P)
     $source = Get-CandidateSource $P
     $item = Get-Item -LiteralPath $P -ErrorAction SilentlyContinue
@@ -317,9 +387,14 @@ function New-Candidate {
     $actual = ''
     if ($shim -or (Test-IsStoreAlias $P) -or (Test-IsEnvInternal $P)) { $state = 'skipped' }
     elseif (-not $item -or $item.PSIsContainer -or $item.Length -eq 0) { $state = 'unavailable' }
-    elseif (-not $NoProbe) { $actual = Get-ExeVersion $P; if ($actual) { $state = 'verified' } }
+    elseif (-not $NoProbe) {
+        # 扫描内已由 census 验证过的同一份文件不再重新启动：省掉一半探测进程。
+        $seedKey = Get-ToolkitNormalizedPath $P
+        if ($VerifiedSeeds.ContainsKey($seedKey)) { $actual = $VerifiedSeeds[$seedKey]; $state = 'verified' }
+        else { $actual = Get-ExeVersion $P; if ($actual) { $state = 'verified' } }
+    }
     $dir = Get-ToolkitNormalizedPath (Split-Path $P -Parent)
-    $pathDirs = @($env:PATH -split ';' | Where-Object { $_.Trim() } | ForEach-Object { Get-ToolkitNormalizedPath $_ })
+    $pathDirs = Get-NormalizedPathDirs
     return @{
         id = ''; path = $P; version = if ($actual) { $actual } else { $VersionHint }
         source = $source; reachable = [bool]($pathDirs -contains $dir); isShim = [bool]$shim
@@ -364,23 +439,25 @@ function Get-ToolCandidatePaths {
     return ,$out.ToArray()
 }
 function Get-ToolCandidates {
-    param([string]$Name, [hashtable]$RuntimeIndex = @{}, [string[]]$Paths = $null, [switch]$NoProbe)
+    param([string]$Name, [hashtable]$RuntimeIndex = @{}, [string[]]$Paths = $null, [switch]$NoProbe, [hashtable]$VerifiedSeeds = @{})
     if ($Name -notmatch '^[a-zA-Z0-9][a-zA-Z0-9._+-]*$') { return @() }
     if ($null -eq $Paths) { $Paths = Get-ToolCandidatePaths $Name $RuntimeIndex }
     $out = New-Object System.Collections.Generic.List[object]
-    foreach ($file in $Paths) { $out.Add((New-Candidate $file -NoProbe:$NoProbe)) }
+    foreach ($file in $Paths) { $out.Add((New-Candidate $file -NoProbe:$NoProbe -VerifiedSeeds $VerifiedSeeds)) }
     $candidates = $out.ToArray()
     Set-UniqueCandidateIds $candidates
     return $candidates
 }
 function Test-CandidateRequirement {
     param($Candidate, [string]$Wanted, [string]$Name)
-    if ($Wanted -match '\|\||[,;]') {
-        foreach ($alternative in ($Wanted -split '\|\||[,;]')) {
-            if (Test-CandidateRequirement $Candidate $alternative.Trim() $Name) { return $true }
+    $alternatives = @(Split-ToolkitRequirementAlternatives $Wanted)
+    if ($alternatives.Count -gt 1) {
+        foreach ($alternative in $alternatives) {
+            if (Test-CandidateRequirement $Candidate $alternative $Name) { return $true }
         }
         return $false
     }
+    if ($alternatives.Count -eq 0) { return (Test-VersionSatisfies "$($Candidate.version)" $Wanted) }
     $versionText = "$($Candidate.version)"
     if ($Name -eq 'java' -and $Wanted -notmatch '^1\.' -and $versionText -match '^1\.(\d+)\.(.*)') { $versionText = $Matches[1] + '.' + $Matches[2] }
     if ($Wanted -match '^([A-Za-z][A-Za-z0-9]*)-(\d+(?:\.\d+)*)$') {
@@ -559,6 +636,9 @@ function Get-CanonicalMapEntry {
     return @{ candidates = $candidates.ToArray(); preferredPath = $preference }
 }
 function Invoke-Scan {
+    # 首次建图时 setup 需要把维护策略一并写进新建的地图；通过参数一次落盘，
+    # 避免"扫一遍 → 读回来 → 再写一遍"的重复 IO（本机地图可达数 MB）。
+    param([hashtable]$MaintenancePolicy = $null)
     Write-MapMessage '扫描本机（只读探测，不执行 shim）…'
     # 计量（probeStats）：只量不改行为，给"首扫并行化"留一份前后对比的基线。
     $scanSw = [Diagnostics.Stopwatch]::StartNew()
@@ -568,7 +648,17 @@ function Invoke-Scan {
     # 当前宿主路径同时支持 Windows PowerShell 5.1 与 PowerShell 7。
     $hostExe = (Get-Process -Id $PID).Path
     $censusSw = [Diagnostics.Stopwatch]::StartNew()
-    $output = & $hostExe -NoProfile -ExecutionPolicy Bypass -File $CensusScript -Json
+    # 扫一次只需要盘点结果；0 字节商店别名的实测探测（census 内的 Test-AliasExecutable）
+    # 要额外启动进程，而地图里的候选根本不会被当作可执行的默认值。用环境变量传递，
+    # 而不是新命令行参数：旧的替身 census（测试或旧版安装）只声明 -Json，加参数会直接失败。
+    $oldNoAlias = $env:TOOLKIT_CENSUS_NO_ALIAS_PROBE
+    try {
+        $env:TOOLKIT_CENSUS_NO_ALIAS_PROBE = '1'
+        $output = & $hostExe -NoProfile -ExecutionPolicy Bypass -File $CensusScript -Json
+    } finally {
+        if ($null -eq $oldNoAlias) { Remove-Item Env:\TOOLKIT_CENSUS_NO_ALIAS_PROBE -ErrorAction SilentlyContinue }
+        else { $env:TOOLKIT_CENSUS_NO_ALIAS_PROBE = $oldNoAlias }
+    }
     $censusWallMs = [int64]$censusSw.Elapsed.TotalMilliseconds
     if ($LASTEXITCODE -ne 0) { Throw-MapError 'scan_failed' "census 退出码：$LASTEXITCODE" }
     try { $census = ($output | Out-String) | ConvertFrom-Json } catch { Throw-MapError 'scan_failed' 'census 未返回有效 JSON。' }
@@ -593,6 +683,22 @@ function Invoke-Scan {
     }
     $index = @{}
     foreach ($runtime in @($census.runtimes)) { $index[$runtime.path] = $runtime }
+    # 复用 census 已经跑出来的版本：census 对每个运行时都执行过 --version，地图过去会为同一批
+    # 文件再启动一遍进程。只在"文件没变"时复用：census 侧报的 size 与修改时间 ticks 必须与当前
+    # 磁盘完全一致（旧 census 没有这两个字段，size 不是正整数或记录不可执行/是 shim 时也一律不复用）。
+    $censusSeeds = @{}
+    foreach ($runtime in @($census.runtimes)) {
+        if ($runtime.real -ne $true -or -not $runtime.version -or -not $runtime.path) { continue }
+        $size = $runtime.size; $ticks = $runtime.modifiedAtTicks
+        if (-not ($size -is [int] -or $size -is [long]) -or [int64]$size -le 0) { continue }
+        if (-not ($ticks -is [int] -or $ticks -is [long]) -or [int64]$ticks -le 0) { continue }
+        if ((Test-IsShimPath $runtime.path) -or (Test-IsStoreAlias $runtime.path) -or (Test-IsEnvInternal $runtime.path)) { continue }
+        if (-not (Test-ToolkitProbeSafe $runtime.path)) { continue }
+        $file = Get-Item -LiteralPath $runtime.path -ErrorAction SilentlyContinue
+        if ($null -eq $file -or $file.PSIsContainer) { continue }
+        if ($file.Length -ne [int64]$size -or $file.LastWriteTimeUtc.Ticks -ne [int64]$ticks) { continue }
+        $censusSeeds[(Get-ToolkitNormalizedPath $runtime.path)] = "$($runtime.version)"
+    }
     $names = New-Object System.Collections.Generic.HashSet[string]
     foreach ($runtime in @($census.runtimes)) { [void]$names.Add((Get-ToolkitCanonicalName $runtime.tool)) }
     foreach ($name in $CommonToolNames) { [void]$names.Add((Get-ToolkitCanonicalName $name)) }
@@ -614,7 +720,7 @@ function Invoke-Scan {
         $pathsByName[$name] = Get-ToolCandidatePaths $name $index
         $previous = Get-CanonicalMapEntry $old $name $name
         $known = @($pathsByName[$name]) + @(if ($previous) { @($previous.candidates | Where-Object { $_.path -and [IO.File]::Exists($_.path) } | ForEach-Object { $_.path }) })
-        foreach ($path in $known) { $job = Get-ExeVersionProbeJob $path; if ($job) { $jobs.Add($job) } }
+        foreach ($path in $known) { if ($censusSeeds.ContainsKey((Get-ToolkitNormalizedPath $path))) { continue }; $job = Get-ExeVersionProbeJob $path; if ($job) { $jobs.Add($job) } }
     }
     $throttleUsed = Get-ScanThrottle
     $null = Invoke-ToolkitProbeBatch -Jobs $jobs.ToArray() -Throttle $throttleUsed
@@ -623,7 +729,7 @@ function Invoke-Scan {
         $existing = if ($previous) { @($previous.candidates | ForEach-Object {
             Refresh-RecordedCandidate $_ "$($previous.preferredPath)"
         } | Where-Object { $null -ne $_ }) } else { @() }
-        $candidates = @(Merge-Candidates (Get-ToolCandidates $name $index $pathsByName[$name]) $existing -PreserveMissing)
+        $candidates = @(Merge-Candidates (Get-ToolCandidates $name $index $pathsByName[$name] -VerifiedSeeds $censusSeeds) $existing -PreserveMissing)
         if (-not $candidates.Count) { continue }
         $map.tools[$name] = @{ candidates = $candidates; preferred = ''; preferredPath = if ($previous) { "$($previous.preferredPath)" } else { '' } }
     }
@@ -639,6 +745,7 @@ function Invoke-Scan {
             $map.tools[$legacyName] = @{ candidates = $legacyCandidates; preferred = ''; preferredPath = "$($legacy.preferredPath)" }
         }
     }
+    if ($MaintenancePolicy) { Set-MaintenancePolicy $map $MaintenancePolicy }
     Save-Map $map
     # census 的 probeStats 是附加字段：旧版或替身 census 没有它时按 0 计。
     $censusLaunches = 0; $censusProbeMs = [int64]0
@@ -662,7 +769,7 @@ function Invoke-Scan {
 function Invoke-Status {
     $map = Read-Map
     if (-not $map) { return (New-MapResult 'map_missing' @{ exists = $false; mapFile = Get-MapPath; hint = '先执行 setup 或 scan。' } $false) }
-    $age = if ($map.scannedAt) { ((Get-Date) - [datetime]$map.scannedAt).TotalHours } else { $null }
+    $age = Get-MapAgeHours $map.scannedAt
     # 旧地图可能同时保留 canonical 与历史别名键以保存不同偏好/备注。
     # 状态按工具和文件去重，避免同一离线路径重复抬高告警数量。
     $deadPaths = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
@@ -742,7 +849,7 @@ function Invoke-Find {
     if (-not $map) { Throw-MapError 'map_missing' '还没有地图，请明确授权后执行 scan。' }
     $entry = Get-CanonicalMapEntry $map $name ($Tool.ToLowerInvariant())
     $existing = if ($entry) { @($entry.candidates) } else { @() }
-    $currentPathDirs = @($env:PATH -split ';' | Where-Object { $_.Trim() } | ForEach-Object { Get-ToolkitNormalizedPath $_ })
+    $currentPathDirs = Get-NormalizedPathDirs
     $live = New-Object System.Collections.Generic.List[object]
     foreach ($candidate in $existing) {
         if (-not $candidate.path) { continue }
@@ -764,14 +871,15 @@ function Invoke-Find {
         $live.Add($view)
     }
     $policy = Get-MaintenancePolicy $map
-    $age = if ($map.scannedAt) { ((Get-Date) - [datetime]$map.scannedAt).TotalHours } else { $null }
+    $age = Get-MapAgeHours $map.scannedAt
     $stale = ($null -eq $age -or $age -gt [double]$policy.maxMapAgeHours)
     # 完整扫描过期后，定向 update 过的工具在 maxMapAgeHours 内不再每次 find 都重新搜磁盘；
     # 找不到可用候选时照常搜索（v2.0.0 行为）。
     $toolCheckedAt = if ($map.tools -and $map.tools.ContainsKey($name)) { $map.tools[$name].checkedAt } else { $null }
     $toolFresh = $false
     if ($toolCheckedAt) {
-        try { $toolFresh = (((Get-Date) - [datetime]$toolCheckedAt).TotalHours -le [double]$policy.maxMapAgeHours) } catch { $toolFresh = $false }
+        $checkedAge = Get-MapAgeHours $toolCheckedAt
+        $toolFresh = ($null -ne $checkedAge -and $checkedAge -le [double]$policy.maxMapAgeHours)
     }
     $searchStale = $stale -and -not $toolFresh
     $recordedByPath = @{}
@@ -856,7 +964,7 @@ function Invoke-Find {
 
     $fields = @{ tool = $name; requestedTool = $Tool; found = [bool]$chosen.Count; path = ''; version = ''; source = ''; note = '';
         requirement = $requirement; candidates = $candidates; maintenance = $maintenance;
-        search = @{ performed = $searched; complete = $false; scope = @('map', 'PATH', 'warehouse', 'mise-installs', 'adapter-locations') };
+        search = @{ performed = $searched; complete = $false; scope = @('map', 'PATH', 'warehouse', 'mise-installs', 'managers', 'adapter-locations') };
         reason = ''; verification = ''; invocation = $null }
     if ($chosen.Count) {
         $c = $chosen[0]
@@ -902,16 +1010,34 @@ function Invoke-Update {
     $map = Read-Map
     if (-not $map) { Throw-MapError 'map_missing' '先执行 setup 或 scan。' }
     $targets = if ($Tool) { @(Get-ToolkitCanonicalName $Tool) } else { @($map.tools.Keys | ForEach-Object { Get-ToolkitCanonicalName $_ } | Sort-Object -Unique) }
+    # 先并行预热探测缓存：下面逐个建候选时全部命中缓存，输出与串行完全一致，只是快。
+    if (@($targets).Count -gt 1) {
+        $jobs = New-Object System.Collections.Generic.List[object]
+        foreach ($name in $targets) {
+            $previousEntry = Get-CanonicalMapEntry $map $name $name
+            foreach ($path in @(Get-ToolCandidatePaths $name) + @(if ($previousEntry) { @($previousEntry.candidates | Where-Object { $_.path -and [IO.File]::Exists($_.path) } | ForEach-Object { $_.path }) })) {
+                $job = Get-ExeVersionProbeJob $path
+                if ($job) { $jobs.Add($job) }
+            }
+        }
+        $null = Invoke-ToolkitProbeBatch -Jobs $jobs.ToArray() -Throttle (Get-ScanThrottle)
+    }
+    $written = New-Object System.Collections.Generic.List[string]
     foreach ($name in $targets) {
         $entry = Get-CanonicalMapEntry $map $name $name
         $existing = if ($entry) { @($entry.candidates | ForEach-Object {
             Refresh-RecordedCandidate $_ "$($entry.preferredPath)"
         } | Where-Object { $null -ne $_ }) } else { @() }
         $candidates = @(Merge-Candidates (Get-ToolCandidates $name) $existing -PreserveMissing)
+        # 显式点名一个从来没登记过、本机也没有任何副本的工具时，不写空条目：
+        # 否则地图里会多出一个 tools.<未知工具> = { candidates: [] } 的幽灵键，
+        # 之后 status 会把工具数算高，用户也看不出它是怎么来的。
+        if (-not $candidates.Count -and $Tool -and -not $entry) { continue }
         $map.tools[$name] = @{ candidates = $candidates; preferred = ''; preferredPath = if ($entry) { "$($entry.preferredPath)" } else { '' }; checkedAt = (Get-Date).ToString('o') }
+        $written.Add($name)
     }
-    Save-Map $map
-    return (New-MapResult 'ok' @{ tools = $targets; updatedAt = $map.updatedAt; scannedAt = $map.scannedAt; mapFile = Get-MapPath })
+    if ($written.Count) { Save-Map $map }
+    return (New-MapResult 'ok' @{ tools = $written.ToArray(); updatedAt = $map.updatedAt; scannedAt = $map.scannedAt; mapFile = Get-MapPath })
 }
 function Get-RulesPath {
     if ($RulesFile) { return [IO.Path]::GetFullPath($RulesFile) }
@@ -963,11 +1089,15 @@ function Invoke-Setup {
     $fields = @{ rulesFile = $rulesPath; mapFile = Get-MapPath; rulesChanged = ($previous -ne $next); preview = $block; agentVerified = $false;
         maintenance = $policy; maintenanceChanged = $policyChanged }
     if ($WhatIf) { return (New-MapResult 'planned' $fields) }
-    if (-not $existingMap) { $null = Invoke-Scan }
-    $map = Read-Map
-    if (-not $map) { Throw-MapError 'operation_failed' '建图失败，未写入维护策略。' }
-    Set-MaintenancePolicy $map $policy
-    Save-Map $map
+    if (-not $existingMap) {
+        # 没有地图：扫描时直接带上策略，只写一次盘。
+        $null = Invoke-Scan -MaintenancePolicy $policy
+    } elseif ($policyChanged -or $existingPolicy.configured -ne $true) {
+        $map = Read-Map
+        if (-not $map) { Throw-MapError 'operation_failed' '建图失败，未写入维护策略。' }
+        Set-MaintenancePolicy $map $policy
+        Save-Map $map
+    }
     if ($previous -ne $next) {
         if ($previous) {
             $backup = $rulesPath + '.toolkit-map-' + (Get-Date).ToString('yyyyMMdd-HHmmss') + '-' + [guid]::NewGuid().ToString('N').Substring(0, 6) + '.bak'
@@ -982,6 +1112,29 @@ function Invoke-Setup {
     }
     return (New-MapResult 'ok' $fields)
 }
+# bundle 会被人贴进 issue，本机用户名与目录不该跟着出去。
+# 只处理已知的环境变量值（最长的先换），并把路径分隔符两侧的变体都覆盖到。
+function Protect-DoctorText {
+    param([string]$Text)
+    if ([string]::IsNullOrEmpty($Text)) { return $Text }
+    $pairs = New-Object System.Collections.Generic.List[object]
+    foreach ($pair in @(
+            @{ value = $env:USERPROFILE; token = '<USERPROFILE>' },
+            @{ value = $env:LOCALAPPDATA; token = '<LOCALAPPDATA>' },
+            @{ value = $env:APPDATA; token = '<APPDATA>' })) {
+        if ($pair.value) { $pairs.Add($pair) }
+    }
+    $ordered = @($pairs | Sort-Object { - ($_.value.Length) })
+    $out = $Text
+    foreach ($pair in $ordered) {
+        $out = $out.Replace($pair.value, $pair.token)
+        $out = $out.Replace(($pair.value -replace '\\', '/'), $pair.token)
+    }
+    if ($env:USERNAME) {
+        $out = [regex]::Replace($out, '(?i)(?<=[\\/])' + [regex]::Escape($env:USERNAME) + '(?=[\\/])', '<USER>')
+    }
+    return $out
+}
 function Invoke-Doctor {
     $map = Read-Map
     $checks = New-Object System.Collections.Generic.List[object]
@@ -989,7 +1142,10 @@ function Invoke-Doctor {
     $checks.Add(@{ name = 'map'; ok = [bool]$map; detail = Get-MapPath })
     $rulesPath = Get-RulesPath
     $rules = if ([IO.File]::Exists($rulesPath)) { [IO.File]::ReadAllText($rulesPath) } else { '' }
-    $checks.Add(@{ name = 'integration'; ok = ($rules -match '(?s)<!-- toolkit-map:begin -->.*?<!-- toolkit-map:end -->' -and $rules.Contains($script:MapScriptPath)); detail = $rulesPath })
+    # 规则块里的路径大小写可能被用户/编辑器改过（Windows 路径不区分大小写），按序数无视大小写比对。
+    $rulesBlock = [regex]::Match($rules, '(?s)<!-- toolkit-map:begin -->.*?<!-- toolkit-map:end -->')
+    $integrationOk = ($rulesBlock.Success -and $rulesBlock.Value.IndexOf($script:MapScriptPath, [StringComparison]::OrdinalIgnoreCase) -ge 0)
+    $checks.Add(@{ name = 'integration'; ok = $integrationOk; detail = $rulesPath })
     $state = $null
     if ($map) {
         $state = Invoke-Status
@@ -1007,21 +1163,37 @@ function Invoke-Doctor {
     if ($Bundle) {
         $warnings = @()
         if ($map -and $map.censusSummary) { $warnings = @($map.censusSummary.warnings) }
+        # 脱敏视图：bundle 会直接被贴进 issue，原文里的用户名/家目录不该跟着出去。
+        $redactedChecks = @($checks.ToArray() | ForEach-Object {
+            $copy = @{} + $_
+            if ($copy.ContainsKey('detail')) { $copy.detail = Protect-DoctorText "$($copy.detail)" }
+            $copy
+        })
+        $redactedWarnings = @($warnings | ForEach-Object {
+            [pscustomobject]@{
+                kind    = $_.kind
+                tool    = $_.tool
+                message = Protect-DoctorText "$($_.message)"
+                action  = Protect-DoctorText "$($_.action)"
+                detail  = Protect-DoctorText "$($_.detail)"
+            }
+        })
         $fields.bundle = @{
             formatVersion = 1
             generatedAt = (Get-Date).ToString('o')
             version = Get-ToolkitVersion
-            checks = $checks.ToArray()
+            redacted = $true
+            checks = $redactedChecks
             host = @{
                 psVersion = $PSVersionTable.PSVersion.ToString()
                 psEdition = "$($PSVersionTable.PSEdition)"
                 os = [Environment]::OSVersion.VersionString
                 is64BitProcess = [Environment]::Is64BitProcess
             }
-            rulesFile = $rulesPath
+            rulesFile = Protect-DoctorText $rulesPath
             map = @{
                 exists = [bool]$map
-                file = Get-MapPath
+                file = Protect-DoctorText (Get-MapPath)
                 tools = if ($state) { $state.tools } else { 0 }
                 scannedAt = if ($map) { $map.scannedAt } else { $null }
                 updatedAt = if ($map) { $map.updatedAt } else { $null }
@@ -1029,7 +1201,7 @@ function Invoke-Doctor {
                 stale = if ($state) { $state.stale } else { $null }
                 pathChanged = if ($state) { $state.pathChanged } else { $null }
                 deadCandidates = if ($state) { $state.deadCandidates } else { $null }
-                warnings = $warnings
+                warnings = $redactedWarnings
             }
             unverifiedCandidates = $blocked
             agentVerified = $false

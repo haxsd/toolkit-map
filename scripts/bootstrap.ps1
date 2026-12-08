@@ -111,11 +111,16 @@ function Get-PwshVersion {
 # 常量
 # ============================================================
 
-# mise 在 Windows 上的默认目录布局
-$MiseDataDir  = Join-Path $env:LOCALAPPDATA 'mise'
-$MiseShimsDir = Join-Path $MiseDataDir 'shims'
-$MiseConfigDir  = Join-Path $env:USERPROFILE '.config\mise'
-$MiseConfigFile = Join-Path $MiseConfigDir 'config.toml'
+# mise 在 Windows 上的默认目录布局。
+# 与 mise 自己的解析顺序一致：显式的 MISE_* / XDG_* 环境变量优先于默认位置。
+# 不尊重它们就会把声明写到一个 mise 根本不会读的文件里，看起来"配置成功"，
+# 实际什么都没生效。
+$MiseDataDir  = if ($env:MISE_DATA_DIR) { $env:MISE_DATA_DIR } else { Join-Path $env:LOCALAPPDATA 'mise' }
+$MiseShimsDir = if ($env:MISE_SHIMS_DIR) { $env:MISE_SHIMS_DIR } else { Join-Path $MiseDataDir 'shims' }
+$MiseConfigDir  = if ($env:MISE_CONFIG_DIR) { $env:MISE_CONFIG_DIR }
+                  elseif ($env:XDG_CONFIG_HOME) { Join-Path $env:XDG_CONFIG_HOME 'mise' }
+                  else { Join-Path $env:USERPROFILE '.config\mise' }
+$MiseConfigFile = if ($env:MISE_CONFIG_FILE) { $env:MISE_CONFIG_FILE } else { Join-Path $MiseConfigDir 'config.toml' }
 
 if (-not $ConfigSource) {
     $ConfigSource = Join-Path (Split-Path $PSScriptRoot -Parent) 'templates\mise-config.toml'
@@ -196,7 +201,7 @@ Write-Step '写入全局机器声明'
 
 if (-not (Test-Path -LiteralPath $ConfigSource)) {
     Write-Warn2 "找不到配置模板: $ConfigSource"
-    Write-Warn2 '跳过这一步。请手工把 templates/mise-config.toml 复制到 ' + $MiseConfigFile
+    Write-Warn2 ('跳过这一步。请手工把 templates/mise-config.toml 复制到 ' + $MiseConfigFile)
 } else {
     Write-Ok "模板: $ConfigSource"
     Write-Ok "目标: $MiseConfigFile"
@@ -287,19 +292,27 @@ $userPath = [Environment]::GetEnvironmentVariable('PATH', 'User')
 if ($null -eq $userPath) { $userPath = '' }
 $shims = $MiseShimsDir.TrimEnd('\')
 
-# 重建用户级条目：顺手去掉重复项（PATH 有长度上限），并把 shims 摘出来单独放最前
-$userEntries = New-Object System.Collections.Generic.List[string]
-$seenEntry   = New-Object System.Collections.Generic.HashSet[string]
+# 重建用户级条目：顺手去掉重复项（PATH 有长度上限），并把 shims 摘出来单独放最前。
+# 幂等判断要用【过滤之前】的事实：过滤后的首项永远不可能是 shims（它已被摘掉），
+# 所以"首位是否已是 shims"必须在重建前就算出来，否则每次跑都会判定"需要修改"。
+$rawEntries = New-Object System.Collections.Generic.List[string]
 foreach ($raw in ($userPath -split ';')) {
     $e = "$raw".Trim().Trim('"').TrimEnd('\')
     if ([string]::IsNullOrWhiteSpace($e)) { continue }
+    $rawEntries.Add($e)
+}
+$userFirst = if ($rawEntries.Count -gt 0) { $rawEntries[0] } else { '' }
+$hasDupes = ($rawEntries.Count -ne @($rawEntries | ForEach-Object { $_.ToLowerInvariant() } | Sort-Object -Unique).Count)
+
+$userEntries = New-Object System.Collections.Generic.List[string]
+$seenEntry   = New-Object System.Collections.Generic.HashSet[string]
+foreach ($e in $rawEntries) {
     if ($e -ieq $shims) { continue }
     if (-not $seenEntry.Add($e.ToLowerInvariant())) { continue }
     $userEntries.Add($e)
 }
 
-$userFirst = if ($userEntries.Count -gt 0) { $userEntries[0] } else { '' }
-if ($userFirst -ieq $shims) {
+if (($userFirst -ieq $shims) -and -not $hasDupes) {
     Write-Skip "shims 已位于用户级 PATH 首位: $shims"
 } else {
     Invoke-Action "把 $shims 放到用户级 PATH 首位（并去掉重复条目）" {
@@ -400,13 +413,13 @@ if ($NoProfile) {
         } else {
             Invoke-Action "向 $($t.path) 追加激活行" {
                 Add-Content -Path $t.path -Value ''
-                Add-Content -Path $t.path -Value '# 由 runtime-census 的 bootstrap.ps1 添加：让 mise 按项目声明自动切换运行时版本'
+                Add-Content -Path $t.path -Value '# 由 toolkit-map 的 bootstrap.ps1 添加：让 mise 按项目声明自动切换运行时版本'
                 Add-Content -Path $t.path -Value $activation
             }
             Write-Done "$($t.host): 激活行已写入 $($t.path)"
         }
     }
-    if (-not $DryRun) { Write-Warn2 '想撤销就删掉 profile 里带 "runtime-census" 注释的那两行' }
+    if (-not $DryRun) { Write-Warn2 '想撤销就删掉 profile 里带 "toolkit-map" 注释的那两行' }
 
     # 宿主结论。实测：5.1 下 mise activate 会打印
     #   "chpwd functionality requires PowerShell version 7 or higher"

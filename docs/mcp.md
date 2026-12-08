@@ -6,12 +6,12 @@ MCP 适配器把 toolkit-map 暴露成查询工具，客户端直接调用，不
 - `toolkit_status`：地图是否存在、多旧、PATH 是否变化；
 - `toolkit_doctor`：宿主、地图、新鲜度与项目规则接入检查。
 
-服务器是 `mcp/server.mjs`，零 npm 依赖，只通过 stdio 与客户端通信。它调用现有的 `scripts/map.ps1 -Json`，不改扫描、安装或地图格式。
+服务器是 `mcp/server.mjs`，零 npm 依赖，只通过 stdio 与客户端通信。它基于零依赖 `core/` 内核支持 Windows / macOS / Linux：只读查询（`toolkit_find` / `toolkit_status` / `toolkit_doctor`）与 `toolkit://map/summary` 资源默认走 `core/` 原生快路径（免起 PowerShell）；非 Windows 平台上的维护写动作也自动走 `core/`，Windows 上写动作默认调用 `scripts/map.ps1 -Json`（可用 `TOOLKIT_MAP_BACKEND=auto|core|powershell` 控制）。
 
 ## 前提
 
-- Windows + Windows PowerShell 5.1 或 PowerShell 7；
-- Node.js 18 或更新版本（只用于 MCP 适配器，不影响地图本身）；
+- Windows（PowerShell 5.1 / 7 + Node.js 18+）或 macOS / Linux（Node.js 18+）；
+- Node.js 18 或更新版本；
 - 已经拿到 toolkit-map 源码目录。首次下载见 [README 的快速开始](../README.md#快速开始)。
 
 **不要直接用 PATH 上的 `node` 启动服务器。** PATH 上的 Node 可能正好是项目要避开的旧版本。先让地图给出一个已验证的 Node 18+ 绝对路径：
@@ -34,13 +34,13 @@ $node
 & $node mcp\server.mjs --print-config
 ```
 
-想连同项目 `AGENTS.md` 一起接入时，可以用 `scripts/quickstart.ps1 -Project <目录> -Mcp -WriteMcp`：它先执行 `setup`，再用地图找到 Node 18+，**核对 `--print-config` 的退出码和 JSON，并执行 `--check` 做启动检查**，全部通过后才把配置写入项目级文件（默认 Cursor 的 `.cursor/mcp.json`；`-McpClient claude` 写 `.mcp.json`，`both` 两个都写）。已有文件会先备份，其他 `mcpServers` 条目保留；已有文件不是合法 JSON 或结构不符合预期时拒绝覆盖。
+想连同项目 `AGENTS.md` 一起接入时，可以用 `scripts/quickstart.ps1 -Project <目录> -Mcp -WriteMcp`：它先执行 `setup`，再用地图找到 Node 18+，**核对 `--print-config` 的退出码和 JSON/TOML，并执行 `--check` 做启动检查**，全部通过后才把配置写入客户端文件（`-McpClient` 支持 `cursor`（默认写 `.cursor/mcp.json`）、`claude`（写 `.mcp.json`）、`codex`（自动备份并安全整段替换 `~/.codex/config.toml` 的 `[mcp_servers.toolkit-map]`）、`both`（Cursor + Claude）与 `all`（三者全写））。已有文件会先备份，其他已有服务器条目保留；已有文件格式不合法或结构不符合预期时拒绝覆盖。
 
 `-McpClient claude` 只选择 MCP 配置文件，不会自动改变规则文件；默认仍是 `AGENTS.md`。如果要让 Claude Code 读取项目 `CLAUDE.md`，同时显式传入 `-RulesFile (Join-Path $project 'CLAUDE.md')`。可以先加 `-WhatIf` 查看规则目标。
 
 如果地图选中的 Node 是启动器，而生成配置中的实际 `node.exe` 路径不同，quickstart 只接受地图中另有记录、指纹未变且满足 Node 18+ 的已验证可执行文件，并用它执行启动检查。否则会停止写入配置；请先核实实际路径，再经授权用 `add` 登记。
 
-quickstart 的退出码：`0` 全部完成；`2` 部分完成——项目规则已接入，但 MCP 未写成（缺 Node 18+、配置生成失败、JSON 不合法或启动检查失败），修好后重跑；`1` 项目接入本身失败。不要把 `2` 当成功。`-WhatIf` 只预览，不建图、不写文件。Codex 的 TOML 仍按下面手动粘贴。
+quickstart 的退出码：`0` 全部完成；`2` 部分完成——项目规则已接入，但 MCP 未写成（缺 Node 18+、配置生成失败、JSON/TOML 不合法或启动检查失败），修好后重跑；`1` 项目接入本身失败。不要把 `2` 当成功。`-WhatIf` 只预览，不建图、不写文件。
 
 quickstart 打印或写入的配置会把 `TOOLKIT_MAP_FILE` 固定为本次 `setup` 使用的地图，启动检查也使用该地图；`setup` 生成的规则块则为 CLI 回退显式固定相同的 `-MapFile`。因此调用方环境中不同的 `TOOLKIT_MAP_FILE` 不会让检查和实际使用指向另一张地图。将来要切换地图时，需重新生成配置和规则，或明确修改两处路径。单独运行 `--print-config` 不会自动固定地图。
 
@@ -96,7 +96,7 @@ claude mcp add --transport stdio toolkit-map -- "D:\tools\node22\node.exe" "D:\t
 
 ### Codex
 
-用 `--print-config codex` 的输出**替换** `~/.codex/config.toml` 里已有的 `[mcp_servers.toolkit-map]` 整段（连同它的 `env` 行），不要再次追加。重复的 TOML 表会让客户端报错，或被后一段静默覆盖：
+推荐直接运行 `scripts/quickstart.ps1 -Project <目录> -Mcp -WriteMcp -McpClient codex`（或 `all`），脚本会先备份 `~/.codex/config.toml` 并安全整段替换其中的 `[mcp_servers.toolkit-map]`。如需手动更新，请用 `--print-config codex` 的输出**替换** `~/.codex/config.toml` 里已有的 `[mcp_servers.toolkit-map]` 整段（连同它的 `env` 行），不要再次追加。重复的 TOML 表会让客户端报错，或被后一段静默覆盖：
 
 ```toml
 [mcp_servers.toolkit-map]
@@ -143,9 +143,15 @@ args = ["D:\\toolkit-map\\mcp\\server.mjs"]
 
 | 工具 | 参数 | 行为 |
 |---|---|---|
-| `toolkit_find` | `tool`（必填）、`project`、`version` | 调 `map.ps1 find <tool> -Project <project> -Json`；`version` 覆盖项目声明；只读，不执行新候选、不写地图；新候选需显式维护验证 |
-| `toolkit_status` | 无 | 调 `map.ps1 status -Json`；不修改地图 |
-| `toolkit_doctor` | `project`、`rulesFile` | 调 `map.ps1 doctor -Json`；只读检查接入文件 |
+| `toolkit_find` | `tool`（必填）、`project`、`version` | 查项目需要的副本并校验新鲜度；`version` 覆盖项目声明；只读，不执行新候选、不写地图；新候选需显式维护验证 |
+| `toolkit_status` | 无 | 返回地图是否存在、多旧、PATH 是否变化与失效候选数；不修改地图 |
+| `toolkit_doctor` | `project`、`rulesFile`、`bundle` | 只读检查接入文件与地图状态；`bundle:true` 返回脱敏（无用户名）诊断包 |
+
+常用后端与路径环境变量：
+
+- `TOOLKIT_MAP_BACKEND`：`auto`（默认：只读与非 Windows 写动作走 `core/`，Windows 写动作走 `map.ps1`）、`core`（全部走内置内核）或 `powershell`（全部走 `map.ps1`）；
+- `TOOLKIT_MAP_ALLOW_UNC`：默认拒绝 `project` / `rulesFile` / `path` 中的 UNC 路径，显式设为 `1` 才允许；
+- `TOOLKIT_MAP_FILE` / `TOOLKIT_MAP_PROJECT` / `TOOLKIT_MAP_SCRIPT` / `TOOLKIT_MAP_POWERSHELL` / `TOOLKIT_MAP_TIMEOUT_MS`：覆盖地图目标、默认项目、脚本路径、宿主或单次调用超时（默认 120000 ms）。
 
 `project` 缺省时依次使用 `TOOLKIT_MAP_PROJECT`、`CLAUDE_PROJECT_DIR`（Claude Code 会注入）和服务器进程工作目录。工具描述要求模型在知道项目目录时显式传入绝对路径。
 
@@ -177,8 +183,10 @@ MCP 还提供三个显式维护工具，让客户端在用户授权下维护地�
 - **旧会话**：`initialize` 握手，支持 `2024-11-05`、`2025-03-26`、`2025-06-18`、`2025-11-25`；客户端请求哪个受支持版本就回哪个。
 - **新会话**：`2026-07-28` 的 `server/discover` 与每请求 `_meta` 模型；不支持的现代版本返回 `-32022` 并列出 `2026-07-28`。
 - 传输：stdio，单行一个 JSON-RPC 消息；stdout 只输出协议消息，诊断走 stderr。
-- 新会话的 `tools/list` 结果带 `ttlMs`（3600000）与 `cacheScope: "public"`，这是 2026-07-28 对可缓存列表结果的要求；工具列表随服务器版本固定、不含用户数据，所以允许公开缓存一小时。缺了这两个字段时，官方 TypeScript 客户端 SDK v2 在自动协商模式下会拒绝结果。旧会话的 `tools/list` 不带这两个字段，保持原样。
-- 服务器不主动向客户端发请求，也不声明 resources / prompts。
+- 新会话的 `tools/list` 与 `resources/list` 结果带 `ttlMs`（3600000）与 `cacheScope: "public"`，这是 2026-07-28 对可缓存列表结果的要求；列表随服务器版本固定、不含用户数据，所以允许公开缓存一小时。缺了这两个字段时，官方 TypeScript 客户端 SDK v2 在自动协商模式下会拒绝结果。旧会话的对应响应不带这两个字段，保持原样。
+- **只读 Resource**：支持 `resources/list` 与 `resources/read`，暴露 `toolkit://map/summary`（`application/json`），由 `core/` 纯只读零 spawn 生成，返回经用户名脱敏的地图新鲜度、逐规范工具摘要及告警，可直接用于概览或诊断分享。
+- **在途取消**：支持 `notifications/cancelled`，客户端发来取消通知时中止对应 `requestId` 的在途子进程或并发排队，不再回包。
+- 服务器不主动向客户端发请求，不声明 `prompts` 或采样。
 
 ## 安全边界
 
@@ -243,8 +251,8 @@ claude mcp list           # 应看到 plugin:toolkit-map:toolkit-map … Connect
 
 ## 限制
 
-- 完整地图动作仍仅限 Windows；Unix 没有等价实现。
-- MCP 服务器不缓存结果；每次调用都读当前地图与项目声明，慢一点但不会返回过期选择。
+- MCP 服务器基于 `core/` 内核支持 Windows / macOS / Linux 上的只读与维护动作；部分安装与包装能力（如 `scripts/map.ps1 install` 与 `scripts/quickstart.ps1`）仍主要面向 Windows。
+- 只读查询与 `toolkit://map/summary` 不缓存跨调用选择结果；每次调用都按当前磁盘状态与项目声明校验候选，不会返回失效或过期选择。
 - `toolkit_find` 只读：不执行新候选、不写地图；新候选保持未验证，必须通过显式 `scan` / `update` / `add` 验证后才可能被选中。搜索范围不是全盘扫描。
 - 维护工具默认预览；执行 `scan` / `update` / `add` 可能探测本机候选程序，必须取得用户授权，且不安装工具、不改 PATH。
-- 不提供 `resources`、`prompts` 或采样；维护工具的授权由客户端确认流程负责。
+- 不提供 `prompts` 或采样；维护工具的授权由客户端确认流程负责。

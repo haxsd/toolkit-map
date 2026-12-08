@@ -47,6 +47,23 @@ for (const [label, options] of [
     });
   });
 
+  test(`SDK reads the toolkit://map/summary resource over ${label}`, async () => {
+    await withClient(options, async (client) => {
+      const listed = await client.listResources();
+      const summary = listed.resources.find((resource) => resource.uri === 'toolkit://map/summary');
+      assert.ok(summary, 'expected toolkit://map/summary in resources/list');
+      assert.equal(summary.mimeType, 'application/json');
+
+      // The throwaway map does not exist yet: the resource still answers read-only.
+      const read = await client.readResource({ uri: 'toolkit://map/summary' });
+      assert.equal(read.contents.length, 1);
+      const payload = JSON.parse(read.contents[0].text);
+      assert.equal(payload.schemaVersion, 2);
+      assert.equal(payload.redacted, true);
+      assert.equal(payload.exists, false);
+      assert.deepEqual(payload.tools, []);
+    });
+  });
   test(`SDK calls a maintenance preview over ${label}`, async () => {
     await withClient(options, async (client) => {
       // No confirm: the server answers with a planned preview and runs nothing.

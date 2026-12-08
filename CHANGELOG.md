@@ -1,5 +1,14 @@
 # 更新记录
 
+## v2.3.0 — 跨平台零依赖内核、CLI、统一分类规则与安全加固
+
+- **零依赖跨平台内核与 CLI**：新增 `core/`（`version` / `classifier` / `declarations` / `storage` / `discovery` / `readonly` / `prober` / `write`）与 `bin/toolkit-map.mjs`，让 `status` / `find` / `doctor` / `scan` / `update` / `add` 完整覆盖 Windows、macOS 与 Linux，发现层补齐 nvm / fnm / uv / pyenv / rustup / SDKMAN / Homebrew / scoop；MCP 服务端通过 `mcp/lib/backend.mjs` 将只读与非 Windows 写动作直连 `core/` 原生快路径（免起 PowerShell），并支持 `TOOLKIT_MAP_BACKEND=auto|core|powershell`。
+- **MCP 只读 Resource 与在途取消**：新增 `toolkit://map/summary` Resource（`resources/list` / `resources/read`），由 `core/` 纯只读零 spawn 返回经用户名脱敏的地图概览、逐规范工具摘要及告警；支持 `notifications/cancelled` 中止在途子进程与并发限流排队，只读与维护调用分别限并发与串行。
+- **统一分类规则源（`tools.json` v2）**：`scripts/tools.json` 新增 `classification`（`canonicalAliases`、`hostRuntimePatterns`、`managerSegments`），PowerShell 与 `core/` 共用同一份规则；精确识别 Codex、Claude Code、Antigravity、VS Code / Cursor / Windsurf helper 与 JetBrains 运行时为 `ide-host`，消除宽泛目录名误杀。
+- **声明解析与版本求值修复**：修复逗号约束的 AND/OR 语义（含比较符、`^`、`~` 为 AND，纯版本号为 OR）；支持 `mise.toml` 内联表、无空格 `#` 注释与空白传统声明文件忽略；扩展至 17 种多生态声明（`mise.local.toml`、`pyproject.toml`、`go.mod`、`rust-toolchain.toml`、`global.json`、`.java-version`、`.sdkmanrc` 等）。
+- **安全与稳定性加固**：`install -Url` 默认仅允许 `https://`、校验防 Zip Slip 越界解压并修复单层压平目录碰撞；MCP 强制校验本地绝对路径且默认拒绝 UNC（需 `TOOLKIT_MAP_ALLOW_UNC=1` 放行），值参数采用冒号绑定防前导 `-` 击穿；`.cmd`/`.bat` 探测前检查含 `%` 路径；统一 UTC 时间比较、`doctor -Bundle` 自动脱敏；`quickstart.ps1 -McpClient` 扩展支持 `codex` 与 `all` 原子写入 `~/.codex/config.toml`；消除 `scan` 双重探测并支持无参 `update` 并行预热。
+- **打包与文档**：`scripts/build-release.ps1` 与 `tests/release-package.ps1` 纳入 `core/`、`bin/toolkit-map.mjs` 与 `mcp/lib/backend.mjs`；新增 `mcp/test/core-parity.test.mjs` 与 `mcp/test/core-write.test.mjs` 全隔离回归测试；地图与 JSON 结果保持 schema v2 与契约向后兼容。
+
 ## v2.2.0 — MCP 协议缓存、Claude Code 插件与维护策略修正
 
 - MCP：2026-07-28 会话的 `tools/list` 结果补上规范要求的 `ttlMs`（3600000）与 `cacheScope: "public"`，修复官方 TypeScript 客户端 SDK v2 自动协商时拒绝工具列表的问题；旧会话结果不变。新增 `mcp/test/sdk-compat` 回归测试与 CI job `mcp-sdk-compat`，用官方 SDK 以旧握手和自动协商两种方式连接真实服务器。

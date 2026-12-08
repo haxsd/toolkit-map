@@ -484,10 +484,67 @@ try {
         }
         Check '同进程运行写入的 TOOLKIT_MAP_FILE 是 setup 地图' (Test-SamePath $restoreMapValue $restoreMap) "实际值：$restoreMapValue"
     } finally {
-        if ($null -eq $previousTestMap) { Remove-Item Env:\TOOLKIT_MAP -ErrorAction SilentlyContinue }
+    if ($null -eq $previousTestMap) { Remove-Item Env:\TOOLKIT_MAP -ErrorAction SilentlyContinue }
         else { $env:TOOLKIT_MAP = $previousTestMap }
         if ($null -eq $previousTestFile) { Remove-Item Env:\TOOLKIT_MAP_FILE -ErrorAction SilentlyContinue }
         else { $env:TOOLKIT_MAP_FILE = $previousTestFile }
+    }
+
+    # ---------- 14. Codex TOML：保留其他节、整体替换旧子表、二次运行幂等 ----------
+    # Codex 的配置是 TOML，不能用 JSON 合并的逻辑；重写时必须只动 [mcp_servers.toolkit-map] 命名空间。
+    $codexProject = Join-Path $temp 'codex-project'
+    $codexMap = Join-Path $temp 'codex-map.json'
+    $codexNode = Join-Path (Join-Path $temp 'bin') 'runtime-codex.cmd'
+    $codexConfig = Join-Path $temp 'codex-config.toml'
+    New-TestProject $codexProject
+    New-FakeRuntime -Path $codexNode -Project $codexProject -Server $serverPath
+    Invoke-MapAdd -MapFile $codexMap -Tool node -Path $codexNode -Prefer
+
+    $codexOriginal = @(
+        '# keep top comment',
+        'model = "gpt-5"',
+        '',
+        '[mcp_servers.toolkit-map]',
+        'command = "stale-command"',
+        'args = ["stale-server.mjs"]',
+        '',
+        '[mcp_servers.toolkit-map.env]',
+        'TOOLKIT_MAP_PROJECT = "old-project"',
+        '',
+        '[mcp_servers.other]',
+        'command = "keep-other"',
+        ''
+    ) -join "`r`n"
+    [IO.File]::WriteAllText($codexConfig, $codexOriginal, (New-Object Text.UTF8Encoding($false)))
+
+    $previousCodexConfig = $env:TOOLKIT_MAP_CODEX_CONFIG
+    $env:TOOLKIT_MAP_CODEX_CONFIG = $codexConfig
+    try {
+        $codexFirst = Invoke-Quickstart -Project $codexProject -MapFile $codexMap -ExtraArgs @('-Mcp', '-WriteMcp', '-McpClient', 'codex')
+        Check 'Codex 首次写入退出码为 0' ($codexFirst.ExitCode -eq 0) "实际退出码：$($codexFirst.ExitCode)"
+        # 备份名带时间戳：codex-config.toml.toolkit-map-yyyyMMdd-HHmmss-fff.bak
+        $codexBackups = @(Get-ChildItem -LiteralPath (Split-Path $codexConfig -Parent) -Filter 'codex-config.toml.toolkit-map-*.bak' -ErrorAction SilentlyContinue)
+        Check 'Codex 写入前备份原配置' ($codexBackups.Count -ge 1)
+
+        $codexText = if ([IO.File]::Exists($codexConfig)) { [IO.File]::ReadAllText($codexConfig, [Text.Encoding]::UTF8) } else { '' }
+        Check 'Codex 保留顶部注释与其它顶层键' ($codexText -match '# keep top comment' -and $codexText -match 'model = "gpt-5"')
+        Check 'Codex 保留其它 MCP 服务器节' ($codexText -match '\[mcp_servers\.other\]' -and $codexText -match 'keep-other')
+        Check 'Codex 清除旧的子表值' (-not ($codexText -match 'old-project'))
+        $serverHeaders = [regex]::Matches($codexText, '(?m)^\[mcp_servers\.toolkit-map\]\s*$').Count
+        Check "Codex 主控节只出现一次，实际 $serverHeaders" ($serverHeaders -eq 1)
+        $envHeaders = [regex]::Matches($codexText, '(?m)^\[mcp_servers\.toolkit-map\.env\]\s*$').Count
+        Check "Codex env 子表最多出现一次，实际 $envHeaders" ($envHeaders -le 1)
+        Check 'Codex 写入工具链环境变量' ($codexText -match 'TOOLKIT_MAP_PROJECT' -and $codexText -match 'TOOLKIT_MAP_FILE')
+
+        $codexSecond = Invoke-Quickstart -Project $codexProject -MapFile $codexMap -ExtraArgs @('-Mcp', '-WriteMcp', '-McpClient', 'codex')
+        Check 'Codex 二次写入退出码为 0' ($codexSecond.ExitCode -eq 0) "实际退出码：$($codexSecond.ExitCode)"
+        $codexAgain = if ([IO.File]::Exists($codexConfig)) { [IO.File]::ReadAllText($codexConfig, [Text.Encoding]::UTF8) } else { '' }
+        $serverHeadersAgain = [regex]::Matches($codexAgain, '(?m)^\[mcp_servers\.toolkit-map\]\s*$').Count
+        Check "Codex 二次写入幂等，主控节仍只出现一次，实际 $serverHeadersAgain" ($serverHeadersAgain -eq 1)
+        Check 'Codex 二次写入仍保留其它节' ($codexAgain -match '\[mcp_servers\.other\]' -and $codexAgain -match 'keep-other')
+    } finally {
+        if ($null -eq $previousCodexConfig) { Remove-Item Env:\TOOLKIT_MAP_CODEX_CONFIG -ErrorAction SilentlyContinue }
+        else { $env:TOOLKIT_MAP_CODEX_CONFIG = $previousCodexConfig }
     }
 } finally {
     Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue

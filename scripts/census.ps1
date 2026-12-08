@@ -48,6 +48,9 @@ param(
     [int]$DeepMaxDepth = 4,
     [switch]$Json,
     [switch]$Timing,
+    # 跳过 0 字节商店别名的实测探测（地图扫描用）。也可由环境变量
+    # TOOLKIT_CENSUS_NO_ALIAS_PROBE=1 打开：map.ps1 不能给不认识的宿传新参数。
+    [switch]$NoAliasProbe,
     # 输出语言：zh（默认）或 en。也可以用环境变量 CENSUS_LANG 指定。
     [string]$Lang = ''
 )
@@ -425,6 +428,15 @@ function ConvertTo-RuntimeRecord {
     $tool = Get-ToolFromExe $exeName
     if (-not $tool) { return $null }
 
+    # size / modifiedAtTicks 是给 map.ps1 scan 的：它在同一批文件上会再探一次版本，
+    # 有了这两项就能确认"census 探测过的正是现在这个文件"，不必重跑一次 --version。
+    $size = [int64]-1
+    $modifiedTicks = [int64]0
+    try {
+        $info = New-Object IO.FileInfo $real
+        if ($info.Exists) { $size = [int64]$info.Length; $modifiedTicks = [int64]$info.LastWriteTimeUtc.Ticks }
+    } catch { }
+
     return [pscustomobject]@{
         tool      = $tool
         version   = (Get-RuntimeVersion -Tool $tool -ExePath $real)
@@ -435,6 +447,8 @@ function ConvertTo-RuntimeRecord {
         managed   = (Test-IsMiseManaged $real)
         real      = (Test-RealExecutable $real)
         pattern   = $Pattern
+        size           = $size
+        modifiedAtTicks = $modifiedTicks
     }
 }
 
@@ -499,7 +513,7 @@ function Test-VersionSatisfies {
     if ([string]::IsNullOrWhiteSpace($Wanted)) { return $true }
     if ([string]::IsNullOrWhiteSpace($Version)) { return $false }
     if (-not (Test-ToolkitRequirementSupported $Wanted)) { return $true }
-    $alternatives = @($Wanted -split '\|\||[,;]' | ForEach-Object {
+    $alternatives = @(Split-ToolkitRequirementAlternatives $Wanted | ForEach-Object {
         "$($_)".Trim().Trim('"') -replace '^[A-Za-z][A-Za-z0-9]*[-_](?=\d)', ''
     })
     return (Test-ToolkitVersionSatisfies $Version ($alternatives -join ' || '))
@@ -557,7 +571,7 @@ function Get-Placement {
 
     # 先判宿主：IDE 捆绑的 JBR 里有完整 JDK，但它属于 IDE 的一部分，
     # 记进"游离"会把真正需要登记的东西淹没在噪音里。
-    if ($p -match '\\jbr\\' -or
+    if ((Test-ToolkitHostRuntimePath $Path) -or $p -match '\\jbr\\' -or
         $p -match '\\(pycharm|intellij|webstorm|goland|jetbrains|android[\\ ]studio|idea)\\') { return '宿主' }
 
     if (Test-IsMiseManaged $Path) { return '托管' }
@@ -913,12 +927,19 @@ function Get-WarehouseToolRecords {
         $containers.Add($toolDir)
         foreach ($versionDir in (Get-SubDirectories $toolDir)) { $containers.Add($versionDir) }
 
+        # 每个工具最多返回一条已验证记录（找到一个就停）。
+        # 以前这里是 `return $records.ToArray()`，于是一个声明工具一旦命中，
+        # 后面所有声明工具都不会再被查找。用标志位只跳出当前工具。
+        $foundForTool = $false
         foreach ($container in $containers) {
+            if ($foundForTool) { break }
             # 常见布局：<版本>/<工具>.exe 与 <版本>/bin/<工具>.exe。
             # 不再向下递归：再深的目录属于安装包内部结构，不是约定的存放位置。
             foreach ($dir in @($container, (Join-Path $container 'bin'))) {
+                if ($foundForTool) { break }
                 if (-not (Test-DirQuick $dir)) { continue }
                 foreach ($leaf in @($canonical, $folderName)) {
+                    if ($foundForTool) { break }
                     foreach ($ext in @('.exe', '.cmd', '.bat', '')) {
                         $candidate = Join-Path $dir ($leaf + $ext)
                         if (-not (Test-FileQuick $candidate)) { continue }
@@ -935,7 +956,8 @@ function Get-WarehouseToolRecords {
                             verification = 'verified'
                             real         = $true
                         })
-                        return $records.ToArray()
+                        $foundForTool = $true
+                        break
                     }
                 }
             }
@@ -1023,7 +1045,10 @@ function Get-Resolution {
         # 会在探测时无输出、退出码 9009。所以对 0 字节文件补一次实测。
         $usable = $true
         if ((Get-FileLength $first) -eq 0) {
-            $usable = Test-AliasExecutable -Path $first
+            # 地图扫描不需要这个判定：候选即使能执行也不会被当作首选；
+            # 而这条实测要为每个 0 字节别名额外启一个进程。
+            if ($NoAliasProbe -or $env:TOOLKIT_CENSUS_NO_ALIAS_PROBE -eq '1') { $usable = $false }
+            else { $usable = Test-AliasExecutable -Path $first }
         }
 
         # 把命令名映射到它的"宿主运行时"，这样才能问出版本号。
@@ -1404,6 +1429,9 @@ Add-ReportField $report 'runtimes'     { ,@($unmanaged | ForEach-Object {
         # 而 census.sh 侧没有这个字段——按文档写的消费者会在 Windows 上
         # 拿到中文、在 Unix 上拿到 null。
         pattern   = (Get-StableKey $_.pattern)
+        # 文件指纹：map.ps1 用它判断"census 探测过的就是现在这份文件"，避免重复探测。
+        size      = [int64]$_.size
+        modifiedAtTicks = [int64]$_.modifiedAtTicks
     }
 }) }
 Add-ReportField $report 'resolution'   { ,@($resolution) }

@@ -21,22 +21,35 @@ AI coding agents usually run `node`, `python` or `git` straight from `PATH`. Tha
 
 `toolkit-map` answers three questions before the tool call:
 
-1. **What does the project require?** It reads common declarations such as `mise.toml`, `.tool-versions`, `.nvmrc` and Node `engines`.
-2. **Which verified copies exist locally?** It scans `PATH`, tool warehouses, mise installs and manually registered paths.
+1. **What does the project require?** It reads 17 multi-ecosystem declaration formats including `mise.local.toml`, `mise.toml`, `.tool-versions`, `.nvmrc`, `.python-version`, `.java-version`, `.sdkmanrc`, `rust-toolchain.toml`, `pyproject.toml`, `go.mod`, `global.json` and Node `engines`.
+2. **Which verified copies exist locally?** It scans `PATH`, tool warehouses, version managers (mise / nvm / fnm / uv / pyenv / rustup / SDKMAN / Homebrew / scoop) and manually registered paths.
 3. **Which absolute path should be used now?** It returns `path`, `version`, `verification` and `requirement`.
 
 **Lookups are strictly read-only — no installs, no PATH changes, no version guessing.** Map maintenance (`scan` / `update` / `add`) is a separate action; `setup` pre-authorizes the agent by default to run a targeted `update <tool>` when `find` returns a maintenance suggestion, and there is no pre-authorization until `setup` has been run; `scan` / `add` / `install` still require user confirmation. When no copy satisfies the requirement it returns `version_mismatch` instead of silently falling back; when a declaration cannot be interpreted it returns `requirement_unsupported`. See the [reference](docs/reference.md#和其他工具的区别) for the comparison and a sample result.
 
 ## Quick start
 
-**Requirements:** Windows, Windows PowerShell 5.1 or PowerShell 7, and Git. MCP access additionally needs Node.js 18+; the map itself does not depend on Node.
+**Requirements:** Windows, Windows PowerShell 5.1 or PowerShell 7, and Git. MCP access and the cross-platform CLI require Node.js 18+; the Windows PowerShell map commands do not depend on Node.
+
+Across Windows / macOS / Linux, you can also run the built-in zero-dependency Node core CLI directly from the repository root:
+
+```bash
+node bin/toolkit-map.mjs status --json
+node bin/toolkit-map.mjs find node --project . --json
+node bin/toolkit-map.mjs doctor --project . --json
+node bin/toolkit-map.mjs scan --json
+node bin/toolkit-map.mjs update node --json
+node bin/toolkit-map.mjs add node --path /path/to/node --json
+```
+
+`quickstart.ps1 -McpClient` supports `cursor` (default), `claude`, `codex`, `both` (Cursor + Claude), and `all` (all three).
 
 One paste to download, wire the project and write the project-level MCP config:
 
 ```powershell
 $project = (Get-Location).Path
 $d = Join-Path $env:USERPROFILE 'Projects\toolkit-map'
-git clone --branch v2.2.0 --depth 1 https://github.com/haxsd/toolkit-map $d
+git clone --branch v2.3.0 --depth 1 https://github.com/haxsd/toolkit-map $d
 if ($LASTEXITCODE -ne 0) { throw 'Download failed. For an existing install, follow the upgrade steps instead of overwriting it.' }
 $ps = (Get-Process -Id $PID).Path
 & $ps -NoProfile -ExecutionPolicy Bypass -File "$d\scripts\quickstart.ps1" -Project $project -Mcp -WriteMcp
@@ -49,7 +62,7 @@ Or do the same steps manually:
 ```powershell
 $project = (Get-Location).Path
 $installDir = Join-Path $env:USERPROFILE 'Projects\toolkit-map'
-git clone --branch v2.2.0 --depth 1 https://github.com/haxsd/toolkit-map $installDir
+git clone --branch v2.3.0 --depth 1 https://github.com/haxsd/toolkit-map $installDir
 $map = Join-Path $installDir 'scripts\map.ps1'
 $ps = (Get-Process -Id $PID).Path
 function toolkit { & $ps -NoProfile -ExecutionPolicy Bypass -File $map @args }

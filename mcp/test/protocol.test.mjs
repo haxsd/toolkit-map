@@ -12,15 +12,16 @@ function createHarness(result = {
   ok: true,
   status: 'ok',
   path: 'C:\\tools\\node.exe'
-}) {
+}, options = {}) {
   const calls = [];
   const handler = createProtocolHandler({
     serverInfo: SERVER_INFO,
     defaultProject: 'D:\\default-project',
-    runMap: async (action, options) => {
-      calls.push({ action, options });
-      return typeof result === 'function' ? result(action, options) : result;
-    }
+    runMap: async (action, args) => {
+      calls.push({ action, options: args });
+      return typeof result === 'function' ? result(action, args) : result;
+    },
+    ...options
   });
   return { handler, calls };
 }
@@ -50,7 +51,10 @@ test('initialize negotiates a supported legacy version', async () => {
   }));
 
   assert.equal(response.result.protocolVersion, '2025-06-18');
-  assert.deepEqual(response.result.capabilities, { tools: { listChanged: false } });
+  assert.deepEqual(response.result.capabilities, {
+    tools: { listChanged: false },
+    resources: { subscribe: false, listChanged: false }
+  });
   assert.equal(response.result.serverInfo.name, 'toolkit-map');
   assert.equal(response.result.resultType, undefined);
   assert.match(response.result.instructions, /toolkit_find/);
@@ -272,9 +276,10 @@ test('project and rulesFile must be absolute paths', async () => {
   assert.equal(calls.length, 0);
 });
 
-test('absolute project paths in Windows, UNC and POSIX form are forwarded', async () => {
+// UNC 默认拒绝（可能触发网络位置/SMB 认证），需要 TOOLKIT_MAP_ALLOW_UNC=1。
+test('absolute project paths in Windows and POSIX form are forwarded', async () => {
   const { handler, calls } = createHarness();
-  const projects = ['C:\\work\\app', '\\\\server\\share\\app', '/home/user/app'];
+  const projects = ['C:\\work\\app', '/home/user/app'];
 
   for (const project of projects) {
     const response = await handler.handle(legacyRequest(1, 'tools/call', {
@@ -294,6 +299,80 @@ test('absolute project paths in Windows, UNC and POSIX form are forwarded', asyn
   assert.equal(calls[calls.length - 1].options.rulesFile, '/home/user/AGENTS.md');
 });
 
+// UNC 默认拒绝（可能触发网络位置/SMB 认证）；显式 allowUnc:true 才放行。
+test('UNC project and rulesFile are rejected unless allowUnc is set', async () => {
+  const strict = createHarness();
+  const uncProject = await strict.handler.handle(legacyRequest(1, 'tools/call', {
+    name: 'toolkit_find',
+    arguments: { tool: 'node', project: '\\\\server\\share\\app' }
+  }));
+  assert.equal(uncProject.error.code, -32602);
+  assert.match(uncProject.error.message, /UNC/);
+
+  const uncRules = await strict.handler.handle(legacyRequest(2, 'tools/call', {
+    name: 'toolkit_doctor',
+    arguments: { project: 'C:\\work\\app', rulesFile: '\\\\server\\share\\AGENTS.md' }
+  }));
+  assert.equal(uncRules.error.code, -32602);
+  assert.equal(strict.calls.length, 0, '被拒的请求不应启动 map.ps1');
+
+  const relaxed = createHarness(undefined, { allowUnc: true });
+  const allowed = await relaxed.handler.handle(legacyRequest(3, 'tools/call', {
+    name: 'toolkit_find',
+    arguments: { tool: 'node', project: '\\\\server\\share\\app' }
+  }));
+  assert.equal(allowed.error, undefined);
+  assert.equal(relaxed.calls[0].options.project, '\\\\server\\share\\app');
+});
+
+test('toolkit_add path must be a local absolute path', async () => {
+  const { handler, calls } = createHarness();
+
+  for (const bad of ['bin\\node.exe', '\\\\server\\share\\node.exe', 'relative/node']) {
+    const response = await handler.handle(legacyRequest(1, 'tools/call', {
+      name: 'toolkit_add',
+      arguments: { tool: 'node', path: bad, confirm: true }
+    }));
+    assert.equal(response.error.code, -32602, bad);
+  }
+  assert.equal(calls.length, 0);
+
+  const ok = await handler.handle(legacyRequest(2, 'tools/call', {
+    name: 'toolkit_add',
+    arguments: { tool: 'node', path: 'C:\\tools\\node.exe', confirm: true }
+  }));
+  assert.equal(ok.error, undefined);
+  assert.equal(calls[0].action, 'add');
+  assert.equal(calls[0].options.path, 'C:\\tools\\node.exe');
+});
+
+test('tools/call forwards the request abort signal to runMap', async () => {
+  const seen = [];
+  const handler = createProtocolHandler({
+    serverInfo: SERVER_INFO,
+    defaultProject: 'D:\\default-project',
+    runMap: async (action, options, config) => {
+      seen.push({ action, options, config });
+      return {
+        schemaVersion: 2,
+        action: 'status',
+        ok: true,
+        status: 'ok'
+      };
+    }
+  });
+
+  const controller = new AbortController();
+  const response = await handler.handle(legacyRequest(1, 'tools/call', {
+    name: 'toolkit_status',
+    arguments: {}
+  }), { signal: controller.signal });
+
+  assert.equal(response.error, undefined);
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].config.signal, controller.signal);
+});
+
 test('toolkit_doctor falls back to the default project when project is omitted', async () => {
   const { handler, calls } = createHarness();
 
@@ -309,7 +388,7 @@ test('toolkit_doctor falls back to the default project when project is omitted',
 test('unknown methods return -32601 and notifications get no response', async () => {
   const { handler } = createHarness();
 
-  const unknown = await handler.handle(legacyRequest(11, 'resources/list'));
+  const unknown = await handler.handle(legacyRequest(11, 'prompts/list'));
   assert.equal(unknown.error.code, -32601);
 
   const notification = await handler.handle({
@@ -339,4 +418,76 @@ test('invalid envelopes are rejected', async () => {
 
   const noMethod = await handler.handle({ jsonrpc: '2.0', id: 3 });
   assert.equal(noMethod.error.code, -32600);
+});
+// ---------- resources ----------
+
+const SUMMARY_URI = 'toolkit://map/summary';
+
+test('resources/list exposes the redacted summary resource in both eras', async () => {
+  const { handler } = createHarness();
+  const legacy = await handler.handle(legacyRequest(20, 'resources/list'));
+  const modern = await handler.handle(modernRequest(21, 'resources/list'));
+  const page = await handler.handle(modernRequest(22, 'resources/list', { cursor: 'next' }));
+
+  assert.equal(legacy.result.resultType, undefined);
+  assert.deepEqual(Object.keys(legacy.result), ['resources']);
+  assert.equal(legacy.result.resources.length, 1);
+  assert.equal(legacy.result.resources[0].uri, SUMMARY_URI);
+  assert.equal(legacy.result.resources[0].mimeType, 'application/json');
+
+  assert.equal(modern.result.resultType, 'complete');
+  assert.equal(modern.result.ttlMs, 3600000);
+  assert.equal(modern.result.cacheScope, 'public');
+  assert.deepEqual(modern.result.resources, legacy.result.resources);
+
+  // 单页结果：带 cursor 的续页为空，而不是重复整页。
+  assert.deepEqual(page.result.resources, []);
+});
+
+test('resources/read returns the summary contents', async () => {
+  const { handler, calls } = createHarness();
+  const response = await handler.handle(legacyRequest(23, 'resources/read', { uri: SUMMARY_URI }));
+
+  assert.equal(response.error, undefined);
+  assert.equal(response.result.contents.length, 1);
+  const [content] = response.result.contents;
+  assert.equal(content.uri, SUMMARY_URI);
+  assert.equal(content.mimeType, 'application/json');
+  const summary = JSON.parse(content.text);
+  assert.equal(summary.schemaVersion, 2);
+  assert.equal(summary.redacted, true);
+  // 没有注入 readSummary 时退回 status，仍然不探测、不写文件。
+  assert.deepEqual(calls, [{ action: 'status', options: {} }]);
+});
+
+test('resources/read validates uri and rejects unknown resources', async () => {
+  const { handler } = createHarness();
+
+  const missing = await handler.handle(legacyRequest(24, 'resources/read', {}));
+  assert.equal(missing.error.code, -32602);
+
+  const blank = await handler.handle(legacyRequest(25, 'resources/read', { uri: '   ' }));
+  assert.equal(blank.error.code, -32602);
+
+  const unknown = await handler.handle(legacyRequest(26, 'resources/read', { uri: 'toolkit://map/other' }));
+  assert.equal(unknown.error.code, -32002);
+  assert.deepEqual(unknown.error.data, { uri: 'toolkit://map/other' });
+});
+
+test('resources/read prefers the injected summary reader', async () => {
+  const seen = [];
+  const { handler, calls } = createHarness(undefined, {
+    readSummary: async (context) => {
+      seen.push(context);
+      return { schemaVersion: 2, redacted: true, exists: true, toolCount: 0, tools: [] };
+    }
+  });
+  const response = await handler.handle(modernRequest(27, 'resources/read', { uri: SUMMARY_URI }));
+
+  assert.equal(response.result.resultType, 'complete');
+  const summary = JSON.parse(response.result.contents[0].text);
+  assert.equal(summary.exists, true);
+  assert.equal(seen.length, 1);
+  // 注入的实现完全接管，不再走 runMap。
+  assert.deepEqual(calls, []);
 });

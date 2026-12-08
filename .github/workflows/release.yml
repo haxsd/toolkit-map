@@ -40,7 +40,7 @@ jobs:
           node-version: '22'
 
       - name: MCP 测试
-        run: node --test mcp/test/protocol.test.mjs mcp/test/runner.test.mjs mcp/test/server.test.mjs mcp/test/maintenance.test.mjs mcp/test/integration.test.mjs mcp/test/contract.test.mjs mcp/test/maintenance-integration.test.mjs
+        run: node --test mcp/test/protocol.test.mjs mcp/test/runner.test.mjs mcp/test/server.test.mjs mcp/test/maintenance.test.mjs mcp/test/integration.test.mjs mcp/test/contract.test.mjs mcp/test/maintenance-integration.test.mjs mcp/test/core-parity.test.mjs mcp/test/core-write.test.mjs
 
       - name: 发布门禁（完整回归）
         shell: powershell
