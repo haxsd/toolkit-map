@@ -49,7 +49,7 @@ node bin/toolkit-map.mjs add node --path /path/to/node --json
 ```powershell
 $project = (Get-Location).Path
 $d = Join-Path $env:USERPROFILE 'Projects\toolkit-map'
-git clone --branch v2.3.0 --depth 1 https://github.com/haxsd/toolkit-map $d
+git clone --branch v2.3.1 --depth 1 https://github.com/haxsd/toolkit-map $d
 if ($LASTEXITCODE -ne 0) { throw '下载未完成。已有安装请按升级指南处理，不要覆盖。' }
 $ps = (Get-Process -Id $PID).Path
 & $ps -NoProfile -ExecutionPolicy Bypass -File "$d\scripts\quickstart.ps1" -Project $project -Mcp -WriteMcp
@@ -62,7 +62,7 @@ $ps = (Get-Process -Id $PID).Path
 ```powershell
 $project = (Get-Location).Path
 $installDir = Join-Path $env:USERPROFILE 'Projects\toolkit-map'
-git clone --branch v2.3.0 --depth 1 https://github.com/haxsd/toolkit-map $installDir
+git clone --branch v2.3.1 --depth 1 https://github.com/haxsd/toolkit-map $installDir
 $map = Join-Path $installDir 'scripts\map.ps1'
 $ps = (Get-Process -Id $PID).Path
 function toolkit { & $ps -NoProfile -ExecutionPolicy Bypass -File $map @args }

@@ -51,7 +51,7 @@ import {
 } from './version.mjs';
 
 const PRODUCT_ROOT = path.dirname(fileURLToPath(new URL('.', import.meta.url)));
-const HOME_TOKEN_PAIRS = ['USERPROFILE', 'LOCALAPPDATA', 'APPDATA'];
+const HOME_TOKEN_PAIRS = ['USERPROFILE', 'HOME', 'LOCALAPPDATA', 'APPDATA'];
 
 export function readProductVersion() {
   try {

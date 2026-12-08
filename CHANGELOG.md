@@ -1,5 +1,10 @@
 # 更新记录
 
+## v2.3.1 — `resources/read` 现代协议缓存字段与跨平台 CI 修正
+
+- **MCP `resources/read` 现代协议兼容**：在 `2026-07-28` 会话的 `resources/read` 结果中补充规范要求的 `ttlMs: 0` 与 `cacheScope: "private"`，修复官方 TypeScript 客户端 SDK v2 自动协商模式下读取 `toolkit://map/summary` 失败的问题；旧会话响应保持不变。
+- **跨平台探测与测试隔离**：修正 Unix 平台 `.cmd`/`.bat` 文件先于 `%` 模板检查返回 `unsupported_probe`；`protectDoctorText` 补全 `HOME` 环境变量脱敏；对拍测试临时目录展开 Windows 8.3 短路径以对齐 PowerShell `[IO.Path]::GetFullPath`，并修复 `.github/workflows/ci.yml` Windows 语法检查步。
+
 ## v2.3.0 — 跨平台零依赖内核、CLI、统一分类规则与安全加固
 
 - **零依赖跨平台内核与 CLI**：新增 `core/`（`version` / `classifier` / `declarations` / `storage` / `discovery` / `readonly` / `prober` / `write`）与 `bin/toolkit-map.mjs`，让 `status` / `find` / `doctor` / `scan` / `update` / `add` 完整覆盖 Windows、macOS 与 Linux，发现层补齐 nvm / fnm / uv / pyenv / rustup / SDKMAN / Homebrew / scoop；MCP 服务端通过 `mcp/lib/backend.mjs` 将只读与非 Windows 写动作直连 `core/` 原生快路径（免起 PowerShell），并支持 `TOOLKIT_MAP_BACKEND=auto|core|powershell`。

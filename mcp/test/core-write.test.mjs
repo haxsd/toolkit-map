@@ -6,7 +6,7 @@
 
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -45,7 +45,9 @@ const IS_WINDOWS = process.platform === 'win32';
 // ---------- 夹具 ----------
 
 function tempDir(t, prefix = 'toolkit-core-write-') {
-  const dir = mkdtempSync(path.join(os.tmpdir(), prefix));
+  // Windows runner 上 os.tmpdir() 可能带 8.3 短路径（如 RUNNER~1），展开成长路径以与 PS 对齐。
+  const baseTmp = realpathSync.native ? realpathSync.native(os.tmpdir()) : os.tmpdir();
+  const dir = mkdtempSync(path.join(baseTmp, prefix));
   t.after(() => { try { rmSync(dir, { recursive: true, force: true }); } catch { /* 尽力清理 */ } });
   return dir;
 }

@@ -1,4 +1,4 @@
-# 契约冻结（v1.0 起）、v2.0.0 至 v2.3.0
+# 契约冻结（v1.0 起）、v2.0.0 至 v2.3.1
 
 > v2.0.0 的严格只读 `find` 和停用 `-AllowUnverified` 是相对于 v1 的不兼容变更；结果与地图仍使用 schema v2。
 > v2.1.0 增加可选的 `find.maintenance` 与 `settings.maintenance`，并保持 `find` 不执行候选、不写地图；没有破坏性变更。

@@ -449,6 +449,8 @@ test('resources/read returns the summary contents', async () => {
   const response = await handler.handle(legacyRequest(23, 'resources/read', { uri: SUMMARY_URI }));
 
   assert.equal(response.error, undefined);
+  assert.equal(response.result.ttlMs, undefined);
+  assert.equal(response.result.cacheScope, undefined);
   assert.equal(response.result.contents.length, 1);
   const [content] = response.result.contents;
   assert.equal(content.uri, SUMMARY_URI);
@@ -485,6 +487,8 @@ test('resources/read prefers the injected summary reader', async () => {
   const response = await handler.handle(modernRequest(27, 'resources/read', { uri: SUMMARY_URI }));
 
   assert.equal(response.result.resultType, 'complete');
+  assert.equal(response.result.ttlMs, 0);
+  assert.equal(response.result.cacheScope, 'private');
   const summary = JSON.parse(response.result.contents[0].text);
   assert.equal(summary.exists, true);
   assert.equal(seen.length, 1);

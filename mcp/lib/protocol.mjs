@@ -14,6 +14,8 @@ import {
 // The tool list is static for a given server build and carries no per-user data,
 // so any client or intermediary may cache it for an hour.
 const TOOLS_LIST_CACHE = Object.freeze({ ttlMs: 3600000, cacheScope: 'public' });
+// resources/read returns live local machine summary (per-client private state; never cache stale disk views).
+const RESOURCE_READ_CACHE = Object.freeze({ ttlMs: 0, cacheScope: 'private' });
 
 const MAX_TOOL_LENGTH = 64;
 const MAX_PATH_LENGTH = 4096;
@@ -436,13 +438,14 @@ export function createProtocolHandler({
             const status = await runMap('status', {});
             summary = { schemaVersion: 2, redacted: true, exists: Boolean(status?.exists), status };
           }
-          return resultResponse(id, {
+          const payload = {
             contents: [{
               uri: SUMMARY_RESOURCE_URI,
               mimeType: 'application/json',
               text: JSON.stringify(summary, null, 2)
             }]
-          }, modern);
+          };
+          return resultResponse(id, modern ? { ...payload, ...RESOURCE_READ_CACHE } : payload, modern);
         }
 
         case 'tools/call': {          const modern = assertSupportedModern(message);

@@ -49,7 +49,9 @@ function assertSchema(result, label) {
 }
 
 function tmpDir(t) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'toolkit-core-parity-'));
+  // Windows runner 的 os.tmpdir() 可能带 8.3 短路径（如 RUNNER~1）；展开成长路径，才能与 PowerShell [IO.Path]::GetFullPath 逐字节对齐。
+  const baseTmp = fs.realpathSync.native ? fs.realpathSync.native(os.tmpdir()) : os.tmpdir();
+  const dir = fs.mkdtempSync(path.join(baseTmp, 'toolkit-core-parity-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   return dir;
 }
@@ -567,7 +569,9 @@ function summaryMapFile(t) {
     USERPROFILE: path.join(dir, 'home', fakeUser),
     LOCALAPPDATA: path.join(dir, 'home', fakeUser, 'AppData', 'Local'),
     APPDATA: path.join(dir, 'home', fakeUser, 'AppData', 'Roaming'),
+    HOME: path.join(dir, 'home', fakeUser),
     USERNAME: fakeUser,
+    USER: fakeUser,
     PATH: path.dirname(toolPath)
   };
   return { dir, mapFile, env, fakeUser };
@@ -575,8 +579,8 @@ function summaryMapFile(t) {
 
 test('runRedactedSummary reports a missing map without throwing', (t) => {
   const dir = tmpDir(t);
-  const env = { USERPROFILE: dir, LOCALAPPDATA: dir, APPDATA: dir, USERNAME: 'fakeuser99', PATH: '' };
-  const summary = runRedactedSummary({ mapFile: path.join(dir, 'absent.json') }, { env, platform: 'win32', repoRoot: REPO_ROOT });
+  const env = { USERPROFILE: dir, HOME: dir, LOCALAPPDATA: dir, APPDATA: dir, USERNAME: 'fakeuser99', USER: 'fakeuser99', PATH: '' };
+  const summary = runRedactedSummary({ mapFile: path.join(dir, 'absent.json') }, { env, platform: process.platform, repoRoot: REPO_ROOT });
   assert.equal(summary.schemaVersion, 2);
   assert.equal(summary.redacted, true);
   assert.equal(summary.exists, false);
@@ -589,7 +593,7 @@ test('runRedactedSummary reports a missing map without throwing', (t) => {
 
 test('runRedactedSummary redacts usernames and summarizes every canonical tool', (t) => {
   const { mapFile, env, fakeUser } = summaryMapFile(t);
-  const summary = runRedactedSummary({ mapFile }, { env, platform: 'win32', repoRoot: REPO_ROOT });
+  const summary = runRedactedSummary({ mapFile }, { env, platform: process.platform, repoRoot: REPO_ROOT });
 
   assert.equal(summary.exists, true);
   assert.equal(summary.redacted, true);

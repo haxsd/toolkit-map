@@ -162,9 +162,17 @@ jobs:
           node --check mcp/server.mjs
           node --check mcp/lib/protocol.mjs
           node --check mcp/lib/runner.mjs
+          node --check mcp/lib/tools.mjs
           node --check mcp/lib/backend.mjs
           node --check bin/toolkit-map.mjs
-          for f in core/*.mjs; do node --check "$f" || exit 1; done
+          node --check core/version.mjs
+          node --check core/classifier.mjs
+          node --check core/declarations.mjs
+          node --check core/storage.mjs
+          node --check core/discovery.mjs
+          node --check core/readonly.mjs
+          node --check core/prober.mjs
+          node --check core/write.mjs
       - name: MCP 协议与运行器测试
         run: node --test mcp/test/protocol.test.mjs mcp/test/runner.test.mjs mcp/test/server.test.mjs mcp/test/maintenance.test.mjs mcp/test/contract.test.mjs mcp/test/core-parity.test.mjs mcp/test/core-write.test.mjs
       - name: MCP 真实地图集成测试（Windows）

@@ -119,6 +119,10 @@ export function planProbe(exe, args = [], options = {}) {
   if (isStoreAlias(exe) || isEnvInternal(exe, platform)) return { skip: 'skipped' };
   const extension = path.extname(String(exe)).toLowerCase();
   if (extension === '.ps1') return { skip: 'unsupported_probe' };
+  if ((extension === '.cmd' || extension === '.bat') && !isWindowsPlatform(platform)) {
+    // Unix 上 .cmd/.bat 本身不是可执行格式；必须在 % 模板检查之前拒绝，保持统一状态。
+    return { skip: 'unsupported_probe' };
+  }
   // 带 %VAR% 的 .cmd/.bat 是模板启动器，cmd.exe 会按环境展开执行别的东西。
   if ((extension === '.cmd' || extension === '.bat') && String(exe).includes('%')) return { skip: 'skipped' };
   // 直接调用执行器时同样要拦住目录 / 0 字节 / 不存在的文件：那是"不可用"，不是"探测失败"。
@@ -131,10 +135,6 @@ export function planProbe(exe, args = [], options = {}) {
   let verbatim = false;
 
   if (extension === '.cmd' || extension === '.bat') {
-    if (!isWindowsPlatform(platform)) {
-      // Unix 上 .cmd/.bat 本身不是可执行格式；交给系统只会得到无意义的结果。
-      return { skip: 'unsupported_probe' };
-    }
     // /d 不跑 AutoRun，/s 让外层引号按字面剥掉；整个命令行是一个参数，
     // 因此必须 windowsVerbatimArguments，否则 Node 会再转义一遍引号。
     fileName = env.ComSpec || 'cmd.exe';
