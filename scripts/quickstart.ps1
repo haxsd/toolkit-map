@@ -7,6 +7,7 @@ param(
     [ValidateSet('cursor', 'claude', 'codex', 'both', 'all')]
     [string]$McpClient = 'cursor',
     [switch]$WriteMcp,
+    [switch]$NoWindowLauncher,
     [switch]$WhatIf
 )
 
@@ -14,6 +15,7 @@ $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path $PSScriptRoot -Parent
 $mapPath = Join-Path $repoRoot 'scripts\map.ps1'
 $serverPath = Join-Path $repoRoot 'mcp\server.mjs'
+$launcherBuildPath = Join-Path $repoRoot 'scripts\build-mcp-launcher.ps1'
 $powerShell = (Get-Process -Id $PID).Path
 # Reuse the map's version and shim checks when a verified launcher resolves to
 # a different, independently verified Node executable.
@@ -265,8 +267,27 @@ function Write-CodexMcpConfig {
     return [pscustomobject]@{ path = $Path; backup = $backup }
 }
 
+function Test-VerifiedNodePath {
+    param([string]$CandidateFull, [string]$NodePath, [object[]]$NodeCandidates = @())
+    $nodeFull = [IO.Path]::GetFullPath($NodePath)
+    if ([string]::Equals($CandidateFull, $nodeFull, [StringComparison]::OrdinalIgnoreCase)) {
+        return $true
+    }
+    # Node's process.execPath may resolve a launcher to the real executable.
+    # Accept that executable only when find independently reports this exact
+    # path as verified and suitable; never trust the launcher's output alone.
+    $matching = @($NodeCandidates | Where-Object {
+        $_.path -and (Get-ToolkitNormalizedPath $_.path) -eq (Get-ToolkitNormalizedPath $CandidateFull) -and
+        $_.verification -eq 'verified' -and -not $_.isShim -and
+        $_.source -notin @('ide-host', 'conda-env') -and
+        -not (Test-ToolkitShimPath $_.path) -and
+        (Test-ToolkitVersionSatisfies "$($_.version)" '>=18')
+    })
+    return ($matching.Count -gt 0 -and [IO.Path]::GetExtension($CandidateFull) -ieq '.exe')
+}
+
 function Get-ValidatedMcpEntry {
-    param([object]$Config, [string]$NodePath, [string]$MapFile = '', [object[]]$NodeCandidates = @())
+    param([object]$Config, [string]$NodePath, [string]$MapFile = '', [object[]]$NodeCandidates = @(), [string]$LauncherPath = '')
     if ($null -eq $Config -or $Config -is [array] -or -not ($Config -is [pscustomobject])) {
         throw 'MCP 配置的根节点不是对象。'
     }
@@ -283,30 +304,33 @@ function Get-ValidatedMcpEntry {
     if (-not $command) { throw 'MCP 配置缺少 command。' }
     $commandFull = [IO.Path]::GetFullPath($command)
     if (-not [IO.File]::Exists($commandFull)) { throw "MCP 配置里的 command 不存在：$commandFull" }
-    $nodeFull = [IO.Path]::GetFullPath($NodePath)
-    if (-not [string]::Equals($commandFull, $nodeFull, [StringComparison]::OrdinalIgnoreCase)) {
-        # Node's process.execPath may resolve a launcher to the real executable.
-        # Accept that executable only when find independently reports this exact
-        # path as verified and suitable; never trust the launcher's output alone.
-        $matching = @($NodeCandidates | Where-Object {
-            $_.path -and (Get-ToolkitNormalizedPath $_.path) -eq (Get-ToolkitNormalizedPath $commandFull) -and
-            $_.verification -eq 'verified' -and -not $_.isShim -and
-            $_.source -notin @('ide-host', 'conda-env') -and
-            -not (Test-ToolkitShimPath $_.path) -and
-            (Test-ToolkitVersionSatisfies "$($_.version)" '>=18')
-        })
-        if (-not $matching.Count -or [IO.Path]::GetExtension($commandFull) -ine '.exe') {
-            throw "MCP 配置里的 command 不是已验证的 Node 18+：$commandFull；请确认并登记实际 Node 可执行文件。"
-        }
-    }
 
     $argumentList = @($entry.args)
-    if ($argumentList.Count -lt 1) { throw 'MCP 配置缺少 args。' }
-    $serverFull = [IO.Path]::GetFullPath([string]$argumentList[0])
-    if (-not [IO.File]::Exists($serverFull)) { throw "MCP 配置里的 args[0] 不存在：$serverFull" }
+    if ($LauncherPath) {
+        $expectedLauncher = [IO.Path]::GetFullPath($LauncherPath)
+        if (-not [string]::Equals($commandFull, $expectedLauncher, [StringComparison]::OrdinalIgnoreCase)) {
+            throw "MCP 配置里的 command 不是预期的无窗启动器：$commandFull"
+        }
+        if ($argumentList.Count -lt 2) { throw '启用无窗启动器时，MCP 配置缺少 node 与 server.mjs 参数。' }
+        $nodeArgFull = [IO.Path]::GetFullPath([string]$argumentList[0])
+        if (-not [IO.File]::Exists($nodeArgFull)) { throw "MCP 配置里的 args[0] 不存在：$nodeArgFull" }
+        if (-not (Test-VerifiedNodePath -CandidateFull $nodeArgFull -NodePath $NodePath -NodeCandidates $NodeCandidates)) {
+            throw "MCP 配置里的 args[0] 不是已验证的 Node 18+：$nodeArgFull；请确认并登记实际 Node 可执行文件。"
+        }
+        $serverArgIndex = 1
+    } else {
+        if (-not (Test-VerifiedNodePath -CandidateFull $commandFull -NodePath $NodePath -NodeCandidates $NodeCandidates)) {
+            throw "MCP 配置里的 command 不是已验证的 Node 18+：$commandFull；请确认并登记实际 Node 可执行文件。"
+        }
+        if ($argumentList.Count -lt 1) { throw 'MCP 配置缺少 args。' }
+        $serverArgIndex = 0
+    }
+
+    $serverFull = [IO.Path]::GetFullPath([string]$argumentList[$serverArgIndex])
+    if (-not [IO.File]::Exists($serverFull)) { throw "MCP 配置里的 args[$serverArgIndex] 不存在：$serverFull" }
     $expectedServer = [IO.Path]::GetFullPath($serverPath)
     if (-not [string]::Equals($serverFull, $expectedServer, [StringComparison]::OrdinalIgnoreCase)) {
-        throw "MCP 配置里的 args[0] 不是当前 MCP 服务器：$serverFull"
+        throw "MCP 配置里的 args[$serverArgIndex] 不是当前 MCP 服务器：$serverFull"
     }
 
     if ($null -eq $entry.env -or -not ($entry.env -is [pscustomobject])) {
@@ -429,7 +453,28 @@ if ($Mcp) {
             Write-Host "  Node 18+：$($node.path)（$($node.version)）" -ForegroundColor Green
             Write-Host "  MCP 地图：$mapFile" -ForegroundColor Green
             try {
-                $configRun = Invoke-NodeCommand -NodePath $node.path -MapFile $mapFile -Arguments @($serverPath, '--print-config', '--project', $Project) -Label '生成 MCP 配置'
+                $launcherPath = ''
+                if ($NoWindowLauncher) {
+                    if (-not [IO.File]::Exists($launcherBuildPath)) {
+                        throw "找不到无窗启动器构建脚本：$launcherBuildPath"
+                    }
+                    $launcherOut = & $powerShell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $launcherBuildPath -Json | Out-String
+                    if ($LASTEXITCODE -ne 0) {
+                        throw "构建无窗 MCP 启动器失败：$launcherOut"
+                    }
+                    $launcherInfo = $launcherOut | ConvertFrom-Json
+                    if (-not $launcherInfo -or -not $launcherInfo.ok -or -not $launcherInfo.path) {
+                        throw "构建无窗 MCP 启动器未返回有效路径：$launcherOut"
+                    }
+                    $launcherPath = "$($launcherInfo.path)"
+                    Write-Host "  无窗启动器：$launcherPath" -ForegroundColor Green
+                }
+
+                $printArgs = @($serverPath, '--print-config', '--project', $Project)
+                if ($launcherPath) {
+                    $printArgs += @('--launcher', $launcherPath)
+                }
+                $configRun = Invoke-NodeCommand -NodePath $node.path -MapFile $mapFile -Arguments $printArgs -Label '生成 MCP 配置'
                 if ($configRun.ExitCode -ne 0) {
                     throw "生成 MCP 配置失败（退出码 $($configRun.ExitCode)）：$($configRun.Stderr)"
                 }
@@ -438,11 +483,12 @@ if ($Mcp) {
                 } catch {
                     throw "生成 MCP 配置返回的不是合法 JSON：$($_.Exception.Message)"
                 }
-                $entry = Get-ValidatedMcpEntry -Config $generated -NodePath $node.path -MapFile $mapFile -NodeCandidates @($node.candidates)
+                $entry = Get-ValidatedMcpEntry -Config $generated -NodePath $node.path -MapFile $mapFile -NodeCandidates @($node.candidates) -LauncherPath $launcherPath
 
                 # Check the actual command that will be written, not merely a
                 # launcher that happened to generate the configuration.
-                $checkRun = Invoke-NodeCommand -NodePath $entry.command -MapFile $mapFile -Arguments @($serverPath, '--check') -Label '启动检查'
+                $checkArgs = if ($launcherPath) { @([string]$entry.args[0], $serverPath, '--check') } else { @($serverPath, '--check') }
+                $checkRun = Invoke-NodeCommand -NodePath $entry.command -MapFile $mapFile -Arguments $checkArgs -Label '启动检查'
                 if ($checkRun.ExitCode -ne 0) {
                     throw "MCP 启动检查失败（退出码 $($checkRun.ExitCode)）：$($checkRun.Stderr)"
                 }

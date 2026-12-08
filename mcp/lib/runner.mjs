@@ -111,7 +111,7 @@ function killTree(child, platform) {
   try {
     if (platform === 'win32' && child.pid) {
       const killer = spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], {
-        windowsHide: false,
+        windowsHide: true,
         shell: false,
         stdio: 'ignore'
       });
@@ -210,8 +210,8 @@ export function runMap(action, options = {}, config = {}) {
     let child;
     try {
       child = spawnImpl(invocation.command, invocation.args, {
-        // 继承 MCP server 已有的隐藏控制台，不创建新的 conhost。
-        windowsHide: false,
+        // 无控制台/GUI 启动器模式下必须隐藏子进程控制台，避免每次工具调用弹出黑框。
+        windowsHide: true,
         shell: false,
         stdio: ['ignore', 'pipe', 'pipe']
       });

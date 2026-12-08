@@ -47,8 +47,9 @@ function helpText() {
     '  node mcp/server.mjs --version       输出版本',
     '',
     '选项：',
-    '  --project <绝对路径>   写入配置的 TOOLKIT_MAP_PROJECT 默认值',
-    '  --client <名称>        cursor（默认）、claude、codex',
+    '  --project <绝对路径>    写入配置的 TOOLKIT_MAP_PROJECT 默认值',
+    '  --client <名称>         cursor（默认）、claude、codex',
+    '  --launcher <绝对路径>   指定无控制台启动器（如 toolkit-map-mcp.exe）作为 command',
     '',
     '环境变量：',
     '  TOOLKIT_MAP_SCRIPT        覆盖 scripts/map.ps1 路径',
@@ -71,19 +72,18 @@ function tomlString(value) {
     .replace(/\n/g, '\\n')}"`;
 }
 
-function configEntry(project) {
-  const entry = {
-    command: process.execPath,
-    args: [SERVER_PATH]
-  };
+function configEntry(project, launcher = '') {
+  const entry = launcher
+    ? { command: path.resolve(launcher), args: [process.execPath, SERVER_PATH] }
+    : { command: process.execPath, args: [SERVER_PATH] };
   if (project) {
     entry.env = { TOOLKIT_MAP_PROJECT: path.resolve(project) };
   }
   return entry;
 }
 
-function printConfig(client, project) {
-  const entry = configEntry(project);
+function printConfig(client, project, launcher = '') {
+  const entry = configEntry(project, launcher);
   const normalized = String(client || 'cursor').toLowerCase();
 
   if (normalized === 'codex') {
@@ -131,11 +131,12 @@ async function main() {
 
   const project = optionValue(argv, '--project');
   const client = optionValue(argv, '--client');
+  const launcher = optionValue(argv, '--launcher') || process.env.TOOLKIT_MAP_MCP_LAUNCHER || '';
 
   if (argv.includes('--print-config')) {
     const index = argv.indexOf('--print-config');
     const inlineClient = argv[index + 1] && !argv[index + 1].startsWith('-') ? argv[index + 1] : '';
-    printConfig(client || inlineClient || 'cursor', project);
+    printConfig(client || inlineClient || 'cursor', project, launcher);
     return;
   }
 

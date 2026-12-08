@@ -108,7 +108,7 @@ test('runMap parses one JSON object and strips a UTF-8 BOM', async (t) => {
   assert.deepEqual(result, payload);
   assert.equal(calls[0].command, 'fake-powershell');
   assert.equal(calls[0].options.shell, false);
-  assert.equal(calls[0].options.windowsHide, false);
+  assert.equal(calls[0].options.windowsHide, true);
   assert.deepEqual(calls[0].options.stdio, ['ignore', 'pipe', 'pipe']);
 });
 

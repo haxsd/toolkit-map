@@ -179,6 +179,29 @@ test('--print-config codex emits TOML', () => {
   assert.match(output, /args = \["/);
 });
 
+test('--print-config with --launcher wraps node and server.mjs in args', () => {
+  const launcher = path.join(REPO_ROOT, 'examples', 'toolkit-map-mcp.exe');
+  const project = path.join(REPO_ROOT, 'examples');
+  const jsonOut = execFileSync(
+    process.execPath,
+    [SERVER_PATH, '--print-config', '--project', project, '--launcher', launcher],
+    { encoding: 'utf8' }
+  );
+  const parsed = JSON.parse(jsonOut).mcpServers['toolkit-map'];
+  assert.equal(parsed.command, path.resolve(launcher));
+  assert.deepEqual(parsed.args, [process.execPath, SERVER_PATH]);
+  assert.equal(parsed.env.TOOLKIT_MAP_PROJECT, path.resolve(project));
+
+  const tomlOut = execFileSync(
+    process.execPath,
+    [SERVER_PATH, '--print-config', 'codex', '--launcher', launcher],
+    { encoding: 'utf8' }
+  );
+  assert.match(tomlOut, /^\[mcp_servers\.toolkit-map\]/m);
+  assert.match(tomlOut, /toolkit-map-mcp\.exe/);
+  assert.match(tomlOut, /server\.mjs/);
+});
+
 test('--check verifies map readability, not freshness', { skip: process.platform !== 'win32' }, (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'toolkit-map-check-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
