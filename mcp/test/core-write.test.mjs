@@ -221,8 +221,9 @@ test('prober: 含 % 的 .cmd / 0 字节 / 目录 / .ps1 都不执行', async (t)
     assert.equal(skipped.launched, false);
     assert.equal(skipped.reason, 'skipped');
   } else {
-    const template = makeExecutable(path.join(dir, 'bin'), 'a%b.cmd', '#!/bin/sh\necho 1.0.0\n');
+    const template = makeExecutable(path.join(dir, 'bin'), 'demo.cmd', '#!/bin/sh\necho 1.0.0\n');
     const skipped = await probeExecutable(template, ['--version']);
+    assert.equal(skipped.launched, false);
     assert.equal(skipped.reason, 'unsupported_probe', 'Unix 上 .cmd 不是可执行格式');
   }
 
