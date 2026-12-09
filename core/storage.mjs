@@ -224,16 +224,18 @@ function isProcessAlive(pid) {
  * 直接失败会把一次有效的写入报成错误，退避重试三次即可覆盖。
  * 返回 true 表示写入成功。
  */
-export async function writeAtomicUtf8(target, content) {
+export async function writeAtomicUtf8(target, content, { bom = true } = {}) {
   const file = String(target ?? '');
   if (!file) throw new CoreError('invalid_argument', '写入路径为空。');
   const dir = path.dirname(path.resolve(file));
   mkdirSync(dir, { recursive: true });
   const temp = pathJoin(dir, `.${path.basename(file)}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`, process.platform);
   try {
-    // PS 写出的地图是带 BOM 的 UTF-8；保持同一种编码，双端读回才一致。
+    // PS 写出的地图是带 BOM 的 UTF-8；写地图保持带 BOM，写 MCP/TOML 等第三方配置传 bom:false。
     const body = String(content ?? '');
-    writeFileSync(temp, body.charCodeAt(0) === 0xfeff ? body : `\ufeff${body}`, 'utf8');
+    const stripped = body.charCodeAt(0) === 0xfeff ? body.slice(1) : body;
+    const payload = bom ? `\ufeff${stripped}` : stripped;
+    writeFileSync(temp, payload, 'utf8');
     for (let attempt = 0; ; attempt += 1) {
       try {
         renameSync(temp, file);

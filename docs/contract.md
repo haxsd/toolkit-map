@@ -1,9 +1,10 @@
-# 契约冻结（v1.0 起）、v2.0.0 至 v2.3.1
+# 契约冻结（v1.0 起）、v2.0.0 至 v2.4.0
 
 > v2.0.0 的严格只读 `find` 和停用 `-AllowUnverified` 是相对于 v1 的不兼容变更；结果与地图仍使用 schema v2。
 > v2.1.0 增加可选的 `find.maintenance` 与 `settings.maintenance`，并保持 `find` 不执行候选、不写地图；没有破坏性变更。
 > v2.2.0 增加 MCP 2026-07-28 的 `tools/list` 缓存字段与 Claude Code 插件，修复维护策略的过期时长计算；没有破坏性变更。
 > v2.3.0 新增零依赖跨平台 `core/` 内核与 `bin/toolkit-map.mjs` CLI、MCP 只读 Resource `toolkit://map/summary`、17 种多生态声明、精确宿主分类规则（`tools.json` v2）及多项安全加固（逗号 AND/OR 语义、默认禁 UNC、`https://` + Zip Slip 防护、`doctor -Bundle` 脱敏）；保持 `schemaVersion: 2` 与 30 项状态枚举不变，没有破坏性变更。
+> v2.4.0 补齐跨平台 `setup` 与 `quickstart`（含 `--mcp` / `--write-mcp`），同步新增 PEP 440 `~=` 兼容发行版操作符与 `toolkit_find` / CLI 可选 `compact` 精简模式；没有破坏性变更。
 
 从 `toolkit-map 1.0.0` 起，下面这些接口按本页规则演进。目标不是“永不变”，而是让消费方知道**什么可以安全依赖、什么一定会提前公告**。
 
@@ -95,7 +96,7 @@
 
 | 工具 | 参数 | 结果 |
 |---|---|---|
-| `toolkit_find` | `tool` 必填；`project`、`version` 可选 | 地图 `find` 结果对象 |
+| `toolkit_find` | `tool` 必填；`project`、`version`、`compact` 可选 | 地图 `find` 结果对象 |
 | `toolkit_status` | 无 | 地图 `status` 结果对象 |
 | `toolkit_doctor` | `project`、`rulesFile` 可选 | 地图 `doctor` 结果对象 |
 
@@ -136,4 +137,4 @@
 - `mcp/test/contract.test.mjs`：在 Windows 上用临时地图跑真实 `map.ps1`，用 schema 校验 `help` / `add` / `find` / `status` / `doctor` / `setup -WhatIf` 与 map.json；
 - CI 在 Windows PowerShell 5.1/7、Linux PowerShell 7 与 Node 22 上运行相应检查。
 
-平台边界不变：完整地图动作仅限 Windows PowerShell 5.1/7；Unix 只有 `census.sh` 扫描内核。MCP 服务器本身可以在其他平台启动，但调用完整地图会返回 `unsupported_platform`。
+跨平台边界：`core/` 内核与 `bin/toolkit-map.mjs` 已在 Windows / macOS / Linux 上支持 `status`、`find`、`doctor`、`scan`、`update`、`add`、`setup` 与 `quickstart`；仅 `install` 与 `census.ps1` 限定 Windows PowerShell 5.1/7，Unix 另有 `census.sh` 扫描内核。

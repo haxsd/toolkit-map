@@ -47,7 +47,7 @@ if ($WorktreePreflight) {
         Check '当前工作树的临时布局可运行 help' ($helpCode -eq 0 -and $help.ok -and $help.version -eq $version)
         # 构建器的必装清单漏项时 zip 仍能构建成功，所以这里静态核对清单本身。
         $buildText = [IO.File]::ReadAllText((Join-Path $repoRoot 'scripts\build-release.ps1'), [Text.Encoding]::UTF8)
-        foreach ($relative in @('mcp\lib\backend.mjs', 'core\readonly.mjs', 'core\write.mjs', 'bin\toolkit-map.mjs')) {
+        foreach ($relative in @('mcp\lib\backend.mjs', 'core\readonly.mjs', 'core\write.mjs', 'core\quickstart.mjs', 'bin\toolkit-map.mjs')) {
             $present = [IO.File]::Exists((Join-Path $stage $relative))
             Check "当前工作树包含 $relative 且列入必装清单" ($present -and $buildText.Contains("'$relative'"))
         }

@@ -146,9 +146,9 @@ Git 克隆安装：先检查本地修改，工作区干净时更新到稳定标�
 $installDir = "$env:USERPROFILE\Projects\toolkit-map" # 按真实安装目录改
 git -C $installDir status --short
 # 确认上一步没有本地修改后执行；任一步失败就先处理，别继续。
-git -C $installDir fetch --depth 1 origin tag v2.3.1
+git -C $installDir fetch --depth 1 origin tag v2.4.0
 if ($LASTEXITCODE -ne 0) { throw '获取版本失败' }
-git -C $installDir switch --detach v2.3.1
+git -C $installDir switch --detach v2.4.0
 if ($LASTEXITCODE -ne 0) { throw '切换版本失败' }
 $map = Join-Path $installDir 'scripts\map.ps1'
 ```
@@ -162,7 +162,7 @@ ZIP 安装：从 Release 下载 `toolkit-map-v<版本>-runtime.zip`，用同名 
 让 agent 按本项目声明去查 `node`，要求它报告：**项目要求什么、发现哪些候选、所选 `path` 及 `verification`**，
 并且**先不安装**。新开一个 agent 会话，观察它实际执行了哪些命令与输出，不要只问“你遵守了吗”。若它直接调用裸 `node`，排查规则是否加载、脚本路径与权限是否正确，以及更具体的规则是否冲突。全局规则含本机路径，账号同步到另一台机器后应重新生成或替换路径。
 
-Windows PS5.1/7 才有完整 map 动作，Unix 目前只有 `census.sh` 扫描内核。
+Windows / macOS / Linux 均已支持完整地图查询与接入动作（Windows 可选 `map.ps1` 与 `quickstart.ps1`，全平台通用 `bin/toolkit-map.mjs`）。
 
 ## 可选：安装为技能
 
@@ -185,7 +185,7 @@ New-Item -ItemType Junction -Path (Join-Path $skillParent 'toolkit-map') -Target
 
 ```powershell
 $project = (Get-Location).Path
-$installDir = 'C:\your-install\toolkit-map-v2.3.1' # 替换为你解压后的源码根目录
+$installDir = 'C:\your-install\toolkit-map-v2.4.0' # 替换为你解压后的源码根目录
 $map = Join-Path $installDir 'scripts\map.ps1'
 $ps = (Get-Process -Id $PID).Path
 & $ps -NoProfile -ExecutionPolicy Bypass -File $map setup -Project $project -WhatIf -Json
@@ -194,4 +194,4 @@ $ps = (Get-Process -Id $PID).Path
 & $ps -NoProfile -ExecutionPolicy Bypass -File $map find powershell -Project $project
 ```
 
-完整地图仍需受支持的 Windows 宿主；组织策略仍以组织要求为准。回到 README 的 agent 验收步骤，把查询 Git 改为查询 PowerShell，无需为了试用而额外安装 Git。
+跨平台（Windows / macOS / Linux）亦可直接运行 `node bin/toolkit-map.mjs setup --project <目录>` 完成接入；组织策略仍以组织要求为准。回到 README 的 agent 验收步骤，把查询 Git 改为查询 PowerShell 或 node，无需为了试用而额外安装 Git。

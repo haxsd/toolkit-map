@@ -1,5 +1,14 @@
 # 更新记录
 
+## v2.4.0 — 跨平台接入闭环、PEP 440 `~=`、`compact` 精简模式与架构图重构
+
+- **跨平台 `setup` 与 `quickstart` 接入闭环**：
+  - `core/write.mjs` 新增 `runSetup`（非 Windows 自动生成引用 `node '<repoRoot>/bin/toolkit-map.mjs'` 与 `--map-file` 的规则块，Windows 保持 `scripts/map.ps1` 一致，已有文件原子备份）；`core/readonly.mjs` 的 `runDoctor` 在非 Windows 上支持检验 `bin/toolkit-map.mjs` 规则块。
+  - 新增 `core/quickstart.mjs` 与 `bin/toolkit-map.mjs quickstart`（支持 `--mcp`、`--mcp-client cursor|claude|codex|both|all`、`--write-mcp`、`--what-if`、`--json`），在 Windows / macOS / Linux 下统一串联建图写规则、Node 18+ 查找、`--print-config` & `--check` 校验及原子写入（JSON/TOML 均无 BOM），保持 `0` / `1` / `2` 退出码约定。
+- **PEP 440 `~=` 兼容发行版操作符**：`core/version.mjs` 与 `scripts/toolkit-common.ps1` 同步支持 `~=`（如 `~=3.11` 与 `~=3.11.2` 及逗号组合范围）；单段 `~=3` 严格拒绝（`requirement_unsupported`）。
+- **可选 `compact` 模式与 CLI 人类可读输出优化**：`toolkit_find` 与 `bin/toolkit-map.mjs find --compact` 支持将过多 `candidates` 压缩为最多 5 条精简条目（选中项置顶，附 `candidatesTruncated` 与 `candidateCount`），未传参数保持字节级兼容；优化 `bin/toolkit-map.mjs` 终端输出的诊断项列表与候选概览排版。
+- **架构图与发布打包更新**：重绘 `docs/assets/how-it-works.{zh,en}.png` 以适配暗色/浅色主题；`scripts/build-release.ps1` 与 `tests/release-package.ps1` 纳入 `core/quickstart.mjs`。
+
 ## v2.3.1 — `resources/read` 现代协议缓存字段与跨平台 CI 修正
 
 - **MCP `resources/read` 现代协议兼容**：在 `2026-07-28` 会话的 `resources/read` 结果中补充规范要求的 `ttlMs: 0` 与 `cacheScope: "private"`，修复官方 TypeScript 客户端 SDK v2 自动协商模式下读取 `toolkit://map/summary` 失败的问题；旧会话响应保持不变。

@@ -29,9 +29,9 @@ toolkit-map 在调用前回答三件事：
 **查询严格只读，不安装、不改 PATH、不猜版本。**
 
 - **毫秒级零依赖 `core/` 内核**：MCP 只读查询直连内存快路径（免起 PowerShell），并暴露经用户名脱敏的只读 Resource [`toolkit://map/summary`](docs/mcp.md#协议支持)；
-- **跨平台完整地图 CLI**：`bin/toolkit-map.mjs` 与 `mcp/server.mjs` 共同支持 Windows / macOS / Linux（[跨平台说明](docs/platform-notes.md#跨平台内核与-cli)）；
+- **跨平台完整接入与 CLI**：`bin/toolkit-map.mjs` 与 `mcp/server.mjs` 共同支持 Windows / macOS / Linux 上的 `setup`、`quickstart`、`status`、`find`、`doctor`、`scan`、`update`、`add`（[跨平台说明](docs/platform-notes.md#跨平台内核与-cli)）；
 - **宿主运行时隔离**：[统一分类规则表](scripts/tools.json) 自动将 Codex、Claude Code、Antigravity、VS Code / Cursor / JetBrains 自带运行时标为 `ide-host`，默认不压过系统环境；
-- **显式维护边界**：地图维护（`scan` / `update` / `add`）是单独动作；`setup` 默认预授权 agent 在 `find` 返回维护建议时自动执行定向 `update <tool>`，未执行 `setup` 时不预授权；`scan` / `add` / `install` 仍需用户确认。没有满足要求的副本时返回 `version_mismatch`，不降级；声明无法解释时返回 `requirement_unsupported`。与其他工具的区别和返回示例见[参考手册](docs/reference.md#和其他工具的区别)。
+- **显式维护边界与轻量查询**：地图维护（`scan` / `update` / `add`）是单独动作；`setup` 默认预授权 agent 在 `find` 返回维护建议时自动执行定向 `update <tool>`，未执行 `setup` 时不预授权；`scan` / `add` / `install` 仍需用户确认；`toolkit_find` / `find --compact` 支持按需精简过多候选。没有满足要求的副本时返回 `version_mismatch`，不降级；声明无法解释时返回 `requirement_unsupported`。与其他工具的区别和返回示例见[参考手册](docs/reference.md#和其他工具的区别)。
 
 ## 快速开始
 
@@ -40,22 +40,24 @@ toolkit-map 在调用前回答三件事：
 跨平台（Windows / macOS / Linux）在仓库根目录也可以直接用内置 Node 内核 CLI（零第三方依赖）：
 
 ```bash
+node bin/toolkit-map.mjs quickstart --project . --mcp --mcp-client cursor --write-mcp
+node bin/toolkit-map.mjs setup --project . --what-if --json
 node bin/toolkit-map.mjs status --json
-node bin/toolkit-map.mjs find node --project . --json
+node bin/toolkit-map.mjs find node --project . --compact --json
 node bin/toolkit-map.mjs doctor --project . --json
 node bin/toolkit-map.mjs scan --json
 node bin/toolkit-map.mjs update node --json
 node bin/toolkit-map.mjs add node --path /path/to/node --json
 ```
 
-`quickstart.ps1 -McpClient` 支持 `cursor`（默认）、`claude`、`codex`、`both`（Cursor + Claude）与 `all`（三者全写）。
+`quickstart.ps1 -McpClient` 与 `bin/toolkit-map.mjs quickstart --mcp-client` 均支持 `cursor`（默认）、`claude`、`codex`、`both`（Cursor + Claude）与 `all`（三者全写）。
 
 一次完成下载、项目接入并写入项目级 MCP 配置：
 
 ```powershell
 $project = (Get-Location).Path
 $d = Join-Path $env:USERPROFILE 'Projects\toolkit-map'
-git clone --branch v2.3.1 --depth 1 https://github.com/haxsd/toolkit-map $d
+git clone --branch v2.4.0 --depth 1 https://github.com/haxsd/toolkit-map $d
 if ($LASTEXITCODE -ne 0) { throw '下载未完成。已有安装请按升级指南处理，不要覆盖。' }
 $ps = (Get-Process -Id $PID).Path
 & $ps -NoProfile -ExecutionPolicy Bypass -File "$d\scripts\quickstart.ps1" -Project $project -Mcp -WriteMcp
@@ -68,7 +70,7 @@ $ps = (Get-Process -Id $PID).Path
 ```powershell
 $project = (Get-Location).Path
 $installDir = Join-Path $env:USERPROFILE 'Projects\toolkit-map'
-git clone --branch v2.3.1 --depth 1 https://github.com/haxsd/toolkit-map $installDir
+git clone --branch v2.4.0 --depth 1 https://github.com/haxsd/toolkit-map $installDir
 $map = Join-Path $installDir 'scripts\map.ps1'
 $ps = (Get-Process -Id $PID).Path
 function toolkit { & $ps -NoProfile -ExecutionPolicy Bypass -File $map @args }

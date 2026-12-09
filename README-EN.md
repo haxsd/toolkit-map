@@ -29,9 +29,9 @@ AI coding agents usually run `node`, `python` or `git` straight from `PATH`. Tha
 **Lookups are strictly read-only — no installs, no PATH changes, no version guessing.**
 
 - **Millisecond zero-dependency `core/` engine**: MCP read-only lookups run in-process without spawning PowerShell and expose the username-redacted read-only Resource [`toolkit://map/summary`](docs/mcp.md#协议支持);
-- **Cross-platform map & CLI**: `bin/toolkit-map.mjs` and `mcp/server.mjs` support Windows / macOS / Linux ([platform notes](docs/platform-notes.md#跨平台内核与-cli));
+- **Full cross-platform onboarding & CLI**: `bin/toolkit-map.mjs` and `mcp/server.mjs` support `setup`, `quickstart`, `status`, `find`, `doctor`, `scan`, `update` and `add` across Windows / macOS / Linux ([platform notes](docs/platform-notes.md#跨平台内核与-cli));
 - **Host runtime isolation**: [the shared classification catalog](scripts/tools.json) classifies private runtimes bundled with Codex, Claude Code, Antigravity, VS Code / Cursor and JetBrains as `ide-host` so they never shadow system or manager installs;
-- **Explicit maintenance boundary**: map maintenance (`scan` / `update` / `add`) is separate; `setup` pre-authorizes the agent by default to run a targeted `update <tool>` when `find` returns a maintenance suggestion, and there is no pre-authorization until `setup` has been run; `scan` / `add` / `install` still require user confirmation. When no copy satisfies the requirement it returns `version_mismatch` instead of silently falling back; when a declaration cannot be interpreted it returns `requirement_unsupported`. See the [reference](docs/reference.md#和其他工具的区别) for the comparison and a sample result.
+- **Explicit maintenance & compact lookups**: map maintenance (`scan` / `update` / `add`) is separate; `setup` pre-authorizes the agent by default to run a targeted `update <tool>` when `find` returns a maintenance suggestion, and there is no pre-authorization until `setup` has been run; `scan` / `add` / `install` still require user confirmation; `toolkit_find` / `find --compact` trims long candidate lists on demand. When no copy satisfies the requirement it returns `version_mismatch` instead of silently falling back; when a declaration cannot be interpreted it returns `requirement_unsupported`. See the [reference](docs/reference.md#和其他工具的区别) for the comparison and a sample result.
 
 ## Quick start
 
@@ -40,22 +40,24 @@ AI coding agents usually run `node`, `python` or `git` straight from `PATH`. Tha
 Across Windows / macOS / Linux, you can also run the built-in zero-dependency Node core CLI directly from the repository root:
 
 ```bash
+node bin/toolkit-map.mjs quickstart --project . --mcp --mcp-client cursor --write-mcp
+node bin/toolkit-map.mjs setup --project . --what-if --json
 node bin/toolkit-map.mjs status --json
-node bin/toolkit-map.mjs find node --project . --json
+node bin/toolkit-map.mjs find node --project . --compact --json
 node bin/toolkit-map.mjs doctor --project . --json
 node bin/toolkit-map.mjs scan --json
 node bin/toolkit-map.mjs update node --json
 node bin/toolkit-map.mjs add node --path /path/to/node --json
 ```
 
-`quickstart.ps1 -McpClient` supports `cursor` (default), `claude`, `codex`, `both` (Cursor + Claude), and `all` (all three).
+Both `quickstart.ps1 -McpClient` and `bin/toolkit-map.mjs quickstart --mcp-client` support `cursor` (default), `claude`, `codex`, `both` (Cursor + Claude), and `all` (all three).
 
 One paste to download, wire the project and write the project-level MCP config:
 
 ```powershell
 $project = (Get-Location).Path
 $d = Join-Path $env:USERPROFILE 'Projects\toolkit-map'
-git clone --branch v2.3.1 --depth 1 https://github.com/haxsd/toolkit-map $d
+git clone --branch v2.4.0 --depth 1 https://github.com/haxsd/toolkit-map $d
 if ($LASTEXITCODE -ne 0) { throw 'Download failed. For an existing install, follow the upgrade steps instead of overwriting it.' }
 $ps = (Get-Process -Id $PID).Path
 & $ps -NoProfile -ExecutionPolicy Bypass -File "$d\scripts\quickstart.ps1" -Project $project -Mcp -WriteMcp
@@ -68,7 +70,7 @@ Or do the same steps manually:
 ```powershell
 $project = (Get-Location).Path
 $installDir = Join-Path $env:USERPROFILE 'Projects\toolkit-map'
-git clone --branch v2.3.1 --depth 1 https://github.com/haxsd/toolkit-map $installDir
+git clone --branch v2.4.0 --depth 1 https://github.com/haxsd/toolkit-map $installDir
 $map = Join-Path $installDir 'scripts\map.ps1'
 $ps = (Get-Process -Id $PID).Path
 function toolkit { & $ps -NoProfile -ExecutionPolicy Bypass -File $map @args }

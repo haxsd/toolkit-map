@@ -132,6 +132,10 @@ export const TOOLS = [
         version: {
           type: 'string',
           description: 'Optional explicit version range. Overrides project declarations for this lookup only, for example ">=18" or "22".'
+        },
+        compact: {
+          type: 'boolean',
+          description: 'When true, limit candidates to at most 5 compact entries (preserving the selected candidate first) to reduce response size.'
         }
       },
       required: ['tool'],

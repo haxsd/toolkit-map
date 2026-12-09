@@ -143,7 +143,7 @@ agent 只在 `autoAllowed:true` 时自动执行对应动作（默认只有定向
 
 优先级：`-Version` > 最近项目声明 > 父目录声明 > 全局声明。同一目录按优先级依次读取 17 种多生态声明：`mise.local.toml`、`.mise.local.toml`、`mise.toml`、`.mise.toml`、`.mise\config.toml`、`.tool-versions`、`.nvmrc`、`.node-version`、`.python-version`、`.java-version`、`.sdkmanrc`、`rust-toolchain.toml`、`rust-toolchain`、`package.json`（`engines.node`）、`pyproject.toml`（`requires-python`）、`go.mod`、`global.json`，最后回退到全局 `MISE_CONFIG_FILE` / `MISE_CONFIG_DIR` / `~/.config/mise/config.toml` / `%APPDATA%/mise/config.toml` / `~/.tool-versions`。
 
-支持数值前缀（22、3.12）、完整版本、`||` 与 `;` 备选、数值通配符、`^`、`~` 和组合比较（`>=20 <23`）。逗号含义取决于内容：一旦任一侧带比较符、`^` 或 `~`（如 `>=18,<22`）即按 AND 处理；两侧均为纯版本号（如 `20,22`）时仍按 OR 处理。latest/stable/system/any/* 表示不限制已验证版本，不会联网解析最新版本；LTS 别名等无法确定的要求会失败。带发行版前缀的 Java 要求必须能从候选路径或版本证实发行版。
+支持数值前缀（22、3.12）、完整版本、`||` 与 `;` 备选、数值通配符、`^`、`~`、PEP 440 `~=`（至少两段，如 `~=3.11` 与 `~=3.11.2`；单段 `~=3` 拒绝）和组合比较（`>=20 <23`）。逗号含义取决于内容：一旦任一侧带比较符、`^`、`~` 或 `~=`（如 `>=18,<22`、`~=3.11,!=3.11.0`）即按 AND 处理；两侧均为纯版本号（如 `20,22`）时仍按 OR 处理。latest/stable/system/any/* 表示不限制已验证版本，不会联网解析最新版本；LTS 别名等无法确定的要求会失败。带发行版前缀的 Java 要求必须能从候选路径或版本证实发行版。
 
 部分版本比较遵循前缀范围：`<=22` 包含所有稳定的 22.x；`>22` 从 23.0.0 起；`=22.23` 包含稳定的 22.23.x。完整三段比较（如 `<=22.23.2`）仍按该版本边界判断。
 
@@ -155,11 +155,11 @@ agent 只在 `autoAllowed:true` 时自动执行对应动作（默认只有定向
 
 ## MCP 适配器与跨平台 CLI
 
-`mcp/server.mjs` 是零依赖的 Node 18+ stdio 适配器，提供三个严格只读的查询工具（另有三个默认预览的维护工具，见下）以及只读 Resource `toolkit://map/summary`。只读查询、`toolkit://map/summary` 与非 Windows 写动作默认走 `core/` 原生内核（不启动 PowerShell）；Windows 写动作默认走 `scripts/map.ps1 -Json`，可通过 `TOOLKIT_MAP_BACKEND=auto|core|powershell` 切换。同一套内核还通过 `bin/toolkit-map.mjs` 暴露跨平台 CLI（`node bin/toolkit-map.mjs status|find|doctor|scan|update|add --json`）：
+`mcp/server.mjs` 是零依赖的 Node 18+ stdio 适配器，提供三个严格只读的查询工具（另有三个默认预览的维护工具，见下）以及只读 Resource `toolkit://map/summary`。只读查询、`toolkit://map/summary` 与非 Windows 写动作默认走 `core/` 原生内核（不启动 PowerShell）；Windows 写动作默认走 `scripts/map.ps1 -Json`，可通过 `TOOLKIT_MAP_BACKEND=auto|core|powershell` 切换。同一套内核还通过 `bin/toolkit-map.mjs` 暴露跨平台 CLI（`node bin/toolkit-map.mjs quickstart|setup|status|find|doctor|scan|update|add --json`）：
 
 | 工具 | 对应动作 | 说明 |
 |---|---|---|
-| `toolkit_find` | `find` | `tool` 必填；`project`、`version` 可选；不执行新候选、不写地图；新候选需显式维护验证 |
+| `toolkit_find` | `find` | `tool` 必填；`project`、`version`、`compact` 可选（`compact:true` 将过多候选压缩至最多 5 条轻量项）；不执行新候选、不写地图；新候选需显式维护验证 |
 | `toolkit_status` | `status` | 无参数 |
 | `toolkit_doctor` | `doctor` | `project`、`rulesFile`、`bundle` 可选；`bundle:true` 返回用户名脱敏的诊断包 |
 

@@ -293,6 +293,35 @@ function liveView(candidate, env, platform, pathDirs) {
   return view;
 }
 
+function compactCandidateView(candidate) {
+  return {
+    id: candidate.id,
+    path: candidate.path,
+    version: candidate.version,
+    source: candidate.source,
+    verification: candidate.verification,
+    reachable: Boolean(candidate.reachable),
+    isShim: Boolean(candidate.isShim),
+    unusable: Boolean(candidate.unusable)
+  };
+}
+
+function projectCompactCandidates(allCandidates, chosen, limit = 5) {
+  const ordered = [];
+  const seen = new Set();
+  if (chosen) {
+    ordered.push(compactCandidateView(chosen));
+    seen.add(chosen.id);
+  }
+  for (const candidate of allCandidates) {
+    if (seen.has(candidate.id)) continue;
+    seen.add(candidate.id);
+    ordered.push(compactCandidateView(candidate));
+    if (ordered.length >= limit) break;
+  }
+  return ordered;
+}
+
 export function runFind(options = {}, context = {}) {
   const ctx = normalizeContext(context);
   const { env, platform } = ctx;
@@ -433,6 +462,13 @@ export function runFind(options = {}, context = {}) {
       fields.invocation = { executable: chosen.path, arguments: [], cwd };
       if (requirement.scope === 'project') fields.environmentHint = '需要项目环境变量或配套工具时，通过已登记的 mise 执行 mise exec -- <命令>。';
       if (recommended) fields.hint = maintenance.autoAllowed ? '地图有可维护项；agent 可先执行 update 并重试。' : '地图有可维护项；确认后可执行 update 或 scan。';
+      if (options.compact) {
+        fields.candidates = projectCompactCandidates(allCandidates, chosen);
+        if (allCandidates.length > fields.candidates.length) {
+          fields.candidatesTruncated = true;
+          fields.candidateCount = allCandidates.length;
+        }
+      }
       return result('find', 'ok', fields);
     }
 
@@ -440,6 +476,13 @@ export function runFind(options = {}, context = {}) {
       ? '没有满足要求的已验证候选；不会降级。确认后可使用 update、scan 或 add 验证已有副本。'
       : '没有符合条件的已验证候选；find 不执行候选或修改地图。确认后可使用 update、scan 或 add 验证已有副本。';
     if (maintenance.autoAllowed) fields.hint += ' 已允许定向 update：agent 可先执行 update 并重试。';
+    if (options.compact) {
+      fields.candidates = projectCompactCandidates(allCandidates, null);
+      if (allCandidates.length > fields.candidates.length) {
+        fields.candidatesTruncated = true;
+        fields.candidateCount = allCandidates.length;
+      }
+    }
     return result('find', status, fields, false);
   } catch (error) {
     return failResult('find', error);
@@ -493,9 +536,12 @@ export function runDoctor(options = {}, context = {}) {
     let rules = '';
     try { rules = readFileSync(rulesPath, 'utf8'); } catch { rules = ''; }
     // 规则块里的路径大小写可能被用户/编辑器改过（Windows 路径不区分大小写），按序数无视大小写比对。
+    // 非 Windows 上 setup 写入 bin/toolkit-map.mjs；也兼容手工复制模板留下的 scripts/map.ps1。
     const mapScript = options.mapScript || pathJoin(ctx.repoRoot ?? PRODUCT_ROOT, 'scripts', 'map.ps1', platform);
+    const cliScript = options.mapScript || pathJoin(ctx.repoRoot ?? PRODUCT_ROOT, 'bin', 'toolkit-map.mjs', platform);
+    const candidatesToMatch = isWindowsPlatform(platform) ? [mapScript] : [cliScript, mapScript];
     const block = /<!-- toolkit-map:begin -->[\s\S]*?<!-- toolkit-map:end -->/.exec(rules);
-    const variants = [mapScript, mapScript.replace(/\\/g, '/')];
+    const variants = candidatesToMatch.flatMap((item) => [item, item.replace(/\\/g, '/')]);
     const integrationOk = Boolean(block) && variants.some((variant) => block[0].toLowerCase().includes(variant.toLowerCase()));
     checks.push({ name: 'integration', ok: integrationOk, detail: rulesPath });
 

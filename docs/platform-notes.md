@@ -91,7 +91,7 @@ Codex（`.cache/codex-runtimes`、`AppData/Local/OpenAI/Codex`）、Claude Code�
 
 ## 跨平台内核与 CLI
 
-除 Windows PowerShell 版（`scripts/map.ps1`）外，`core/`（零依赖 Node 18+ ESM 内核）与 `bin/toolkit-map.mjs` 把只读查询（`status` / `find` / `doctor`）及地图维护（`scan` / `update` / `add`）带到了 Windows / macOS / Linux：
+除 Windows PowerShell 版（`scripts/map.ps1` 与 `scripts/quickstart.ps1`）外，`core/`（零依赖 Node 18+ ESM 内核）与 `bin/toolkit-map.mjs` 把完整只读查询（`status` / `find` / `doctor`）、地图维护（`scan` / `update` / `add`）以及跨平台接入闭环（`setup` / `quickstart`）带到了 Windows / macOS / Linux：
 
 - **三平台管理器发现**：`core/discovery.mjs` 与 `scripts/tools.json`（v2）在三平台上按目录结构发现并归类 mise、nvm、fnm、uv、pyenv、rustup、SDKMAN（`.sdkman`）、Homebrew、scoop 与 conda 安装副本；
 - **两套写锁机制的边界**：Windows PowerShell 引擎（`scripts/map-core.ps1`）使用同一登录会话中的 `Local\` 命名系统互斥量（OS Mutex），而跨平台 Node 内核（`core/storage.mjs` 的 `withMapLock`）使用原子建锁文件（`.lock`，带 120s 过期和进程存活检查）并原子替换 JSON 地图与可选 Markdown 摘要。两套锁互相独立：在 Windows 上不要由两个进程分别走 PowerShell 与 `TOOLKIT_MAP_BACKEND=core` 并发写同一张 `map.json`（默认 `TOOLKIT_MAP_BACKEND=auto` 在 Windows 上会把写动作统一路由到 `map.ps1`，从而避开双锁并存问题）。

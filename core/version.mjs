@@ -5,8 +5,8 @@
 // 不走 Number/BigInt：1.2.20240101123456 这类日期型构建号在 PowerShell 里
 // 曾经直接抛异常，这里也不会溢出。
 
-const OPERATOR_TERM = /(>=|<=|!=|==|>|<|=)\s*v?(\d+(?:\.\d+){0,2})/g;
-const OPERATOR_ONLY = /^(?:\s*(?:>=|<=|!=|==|>|<|=)\s*v?\d+(?:\.\d+){0,2}\s*)+$/;
+const OPERATOR_TERM = /(~=|>=|<=|!=|==|>|<|=)\s*v?(\d+(?:\.\d+){0,2})/g;
+const OPERATOR_ONLY = /^(?:\s*(?:~=\s*v?\d+\.\d+(?:\.\d+)?|(?:>=|<=|!=|==|>|<|=)\s*v?\d+(?:\.\d+){0,2})\s*)+$/;
 const ANY_VERSION = new Set(['latest', 'stable', 'system', 'any', '*']);
 
 // 把版本要求拆成"备选项"列表：每一项内部是必须同时满足的条件集合（AND）。
@@ -134,6 +134,14 @@ function satisfiesAlternative(version, alternative, parts, prerelease, actual) {
         case '>': ok = ok && (partial ? toUpper >= 0 : toBound > 0); break;
         case '<': ok = ok && toBound < 0; break;
         case '!=': ok = ok && (partial ? !(toBound >= 0 && toUpper < 0) : toBound !== 0); break;
+        case '~=': {
+          if (digits.length < 2) { ok = false; break; }
+          const compatUpper = digits.length === 2
+            ? [stepVersionSegment(digits[0]), '0', '0']
+            : [digits[0], stepVersionSegment(digits[1]), '0'];
+          ok = ok && toBound >= 0 && compareVersionParts(actual, compatUpper) < 0;
+          break;
+        }
         default: ok = ok && (partial ? toBound >= 0 && toUpper < 0 : toBound === 0); break;
       }
     }

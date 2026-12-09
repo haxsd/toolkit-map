@@ -739,9 +739,9 @@ function Test-ToolkitVersionSatisfies {
                          if ($minor -ne '0' -or $want.Count -eq 2) { @('0', (Step-ToolkitVersionSegment $minor), '0') } else { @('0', '0', (Step-ToolkitVersionSegment $pad[2])) }
                      } else { @((Step-ToolkitVersionSegment $major), '0', '0') }
             if ((Compare-ToolkitVersionParts $actual $pad) -ge 0 -and (Compare-ToolkitVersionParts $actual $upper) -lt 0) { return $true }
-        } elseif ($w -match '^(?:\s*(?:>=|<=|!=|==|>|<|=)\s*v?\d+(?:\.\d+){0,2}\s*)+$') {
+        } elseif ($w -match '^(?:\s*(?:~=\s*v?\d+\.\d+(?:\.\d+)?|(?:>=|<=|!=|==|>|<|=)\s*v?\d+(?:\.\d+){0,2})\s*)+$') {
             $ok = -not $prerelease
-            foreach ($term in [regex]::Matches($w, '(>=|<=|!=|==|>|<|=)\s*v?(\d+(?:\.\d+){0,2})')) {
+            foreach ($term in [regex]::Matches($w, '(~=|>=|<=|!=|==|>|<|=)\s*v?(\d+(?:\.\d+){0,2})')) {
                 $digits = @($term.Groups[2].Value.Split('.'))
                 $bound = @(@($digits) + @('0', '0', '0'))[0..2]
                 $partial = ($digits.Count -lt 3)
@@ -756,6 +756,14 @@ function Test-ToolkitVersionSatisfies {
                     '>'  { $ok = $ok -and $(if ($partial) { $toUpper -ge 0 } else { $toBound -gt 0 }) }
                     '<'  { $ok = $ok -and ($toBound -lt 0) }
                     '!=' { $ok = $ok -and $(if ($partial) { -not ($toBound -ge 0 -and $toUpper -lt 0) } else { $toBound -ne 0 }) }
+                    '~=' {
+                        if ($digits.Count -lt 2) { $ok = $false }
+                        else {
+                            $compatUpper = if ($digits.Count -eq 2) { @((Step-ToolkitVersionSegment $digits[0]), '0', '0') }
+                                           else { @($digits[0], (Step-ToolkitVersionSegment $digits[1]), '0') }
+                            $ok = $ok -and ($toBound -ge 0) -and ((Compare-ToolkitVersionParts $actual $compatUpper) -lt 0)
+                        }
+                    }
                     default { $ok = $ok -and $(if ($partial) { $toBound -ge 0 -and $toUpper -lt 0 } else { $toBound -eq 0 }) }
                 }
             }
@@ -777,7 +785,7 @@ function Test-ToolkitRequirementSupported {
         if ($w -match '^v?\d+(?:\.\d+)*(?:\.[xX*])?$' -or
             $w -match '^v?\d+(?:\.\d+)+[A-Za-z0-9._+-]+$' -or
             $w -match '^[~^]v?\d+(?:\.\d+){0,2}$' -or
-            $w -match '^(?:\s*(?:>=|<=|!=|==|>|<|=)\s*v?\d+(?:\.\d+){0,2}\s*)+$' -or
+            $w -match '^(?:\s*(?:~=\s*v?\d+\.\d+(?:\.\d+)?|(?:>=|<=|!=|==|>|<|=)\s*v?\d+(?:\.\d+){0,2})\s*)+$' -or
             $w -match '^[A-Za-z][A-Za-z0-9]*-\d+(?:\.\d+)*$') { continue }
         return $false
     }

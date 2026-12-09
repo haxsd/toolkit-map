@@ -8,7 +8,9 @@
 //   · 候选只在显式写动作里才被探测（probeVersion），只读路径永远不执行文件。
 
 import path from 'node:path';
-import { readdirSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import {
   candidateIdForPath,
   candidateNote,
@@ -37,7 +39,8 @@ import {
   isValidToolName,
   readMap,
   saveMap,
-  withMapLock
+  withMapLock,
+  writeAtomicUtf8
 } from './storage.mjs';
 import {
   COMMON_TOOL_NAMES,
@@ -50,9 +53,12 @@ import {
 } from './prober.mjs';
 
 export const WRITE_ACTIONS = ['add', 'update', 'scan'];
-export const ALL_ACTIONS = ['status', 'find', 'doctor', ...WRITE_ACTIONS];
+export const ALL_ACTIONS = ['status', 'find', 'doctor', ...WRITE_ACTIONS, 'setup'];
 
+const DEFAULT_REPO_ROOT = path.dirname(fileURLToPath(new URL('.', import.meta.url)));
 const MAINTENANCE_FILE = 'maintenance';
+const PLACEHOLDER_MAP_SCRIPT = 'C:/Users/YOUR_USER/Projects/toolkit-map/scripts/map.ps1';
+const PLACEHOLDER_MAP_FILE = 'C:/Users/YOUR_USER/.toolkit/map.json';
 
 function result(action, status, fields = {}, ok = true) {
   return { schemaVersion: 2, action, status, ok, ...fields };
@@ -490,7 +496,11 @@ export async function runScan(options = {}, context = {}) {
       map.warehouse = getWarehouseRoot(env, platform);
       map.pathSnapshot = currentSnapshot(env);
       const settings = map.settings && typeof map.settings === 'object' && !Array.isArray(map.settings) ? map.settings : {};
-      if (!settings[MAINTENANCE_FILE]) settings[MAINTENANCE_FILE] = getDefaultMaintenancePolicy();
+      if (options.maintenancePolicy && typeof options.maintenancePolicy === 'object') {
+        settings[MAINTENANCE_FILE] = { ...options.maintenancePolicy };
+      } else if (!settings[MAINTENANCE_FILE]) {
+        settings[MAINTENANCE_FILE] = getDefaultMaintenancePolicy();
+      }
       map.settings = settings;
       map.censusSummary = {
         warnings: [],
@@ -527,6 +537,175 @@ export async function runScan(options = {}, context = {}) {
   }
 }
 
+// ---------- setup ----------
+
+function formatBackupStamp(date = new Date()) {
+  const pad = (value) => String(value).padStart(2, '0');
+  return `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`;
+}
+
+function getSetupRulesPath(options, platform) {
+  if (options.rulesFile) return resolvePath(options.rulesFile, platform);
+  const projectDir = options.project ? resolvePath(options.project, platform) : process.cwd();
+  if (options.project && !existsSync(projectDir)) {
+    throw new CoreError('invalid_project', `项目目录不存在：${projectDir}`);
+  }
+  return pathJoin(projectDir, 'AGENTS.md', platform);
+}
+
+export function buildRulesBlock({ repoRoot = DEFAULT_REPO_ROOT, mapPath, mapScript = '', platform = process.platform } = {}) {
+  const templatePath = pathJoin(repoRoot, 'templates', 'agent-tool-rules.md', platform);
+  if (!existsSync(templatePath)) {
+    throw new CoreError('operation_failed', `缺少规则模板：${templatePath}`);
+  }
+  const template = readFileSync(templatePath, 'utf8').replace(/^\ufeff/, '');
+  const match = /<!-- toolkit-map:begin -->[\s\S]*?<!-- toolkit-map:end -->/.exec(template);
+  if (!match) {
+    throw new CoreError('operation_failed', `规则模板中没有找到规则标记块：${templatePath}`);
+  }
+  let block = match[0];
+
+  if (isWindowsPlatform(platform)) {
+    const scriptPath = mapScript ? String(mapScript) : pathJoin(repoRoot, 'scripts', 'map.ps1', platform);
+    const quotedScript = scriptPath.replace(/'/g, "''");
+    const quotedMap = String(mapPath).replace(/'/g, "''");
+    return block
+      .split(`'${PLACEHOLDER_MAP_SCRIPT}'`).join(`'${quotedScript}'`)
+      .split(PLACEHOLDER_MAP_SCRIPT).join(scriptPath)
+      .split(`'${PLACEHOLDER_MAP_FILE}'`).join(`'${quotedMap}'`)
+      .split(PLACEHOLDER_MAP_FILE).join(String(mapPath));
+  }
+
+  const cliPath = mapScript ? String(mapScript) : pathJoin(repoRoot, 'bin', 'toolkit-map.mjs', platform);
+  const quotedCli = cliPath.replace(/'/g, "'\\''");
+  const quotedMap = String(mapPath).replace(/'/g, "'\\''");
+  block = block.replace(
+    /```powershell[\s\S]*?```/,
+    [
+      '```bash',
+      `node '${quotedCli}' status --map-file '${quotedMap}' --json`,
+      `node '${quotedCli}' find <工具> --project '<当前项目目录>' --map-file '${quotedMap}' --json`,
+      '```'
+    ].join('\n')
+  );
+  block = block.replace('在 PowerShell 中执行（每次将项目参数替换成当前项目目录）：', '在终端中执行（每次将项目参数替换成当前项目目录）：');
+  block = block.replace(`地图脚本绝对路径：${PLACEHOLDER_MAP_SCRIPT}`, `地图 CLI 绝对路径：node '${quotedCli}'`);
+  return block
+    .split(`'${PLACEHOLDER_MAP_SCRIPT}'`).join(`'${quotedCli}'`)
+    .split(PLACEHOLDER_MAP_SCRIPT).join(cliPath)
+    .split(`'${PLACEHOLDER_MAP_FILE}'`).join(`'${quotedMap}'`)
+    .split(PLACEHOLDER_MAP_FILE).join(String(mapPath));
+}
+
+export async function runSetup(options = {}, context = {}) {
+  const env = context.env ?? process.env;
+  const platform = context.platform ?? process.platform;
+  const repoRoot = context.repoRoot ?? DEFAULT_REPO_ROOT;
+  try {
+    if (options.autoUpdate && options.noAutoUpdate) {
+      throw new CoreError('invalid_argument', 'autoUpdate 与 noAutoUpdate 不能同时使用。');
+    }
+    const maxAgeProvided = options.maxAgeHours !== undefined && options.maxAgeHours !== null && options.maxAgeHours !== '';
+    let maxAgeHours = null;
+    if (maxAgeProvided) {
+      const parsedMaxAge = Number(options.maxAgeHours);
+      if (!Number.isInteger(parsedMaxAge) || parsedMaxAge < 1) {
+        throw new CoreError('invalid_argument', 'maxAgeHours 必须是正整数。');
+      }
+      maxAgeHours = parsedMaxAge;
+    }
+
+    const rulesPath = getSetupRulesPath(options, platform);
+    const mapPath = getMapPath(options, env, platform);
+    const block = buildRulesBlock({ repoRoot, mapPath, mapScript: options.mapScript || '', platform });
+    const previousRaw = existsSync(rulesPath) ? readFileSync(rulesPath, 'utf8') : '';
+    const previous = previousRaw.charCodeAt(0) === 0xfeff ? previousRaw.slice(1) : previousRaw;
+    const hasBegin = previous.includes('<!-- toolkit-map:begin -->');
+    const hasEnd = previous.includes('<!-- toolkit-map:end -->');
+    const markerPattern = /<!-- toolkit-map:begin -->[\s\S]*?<!-- toolkit-map:end -->/;
+    const markerMatch = markerPattern.exec(previous);
+    if ((hasBegin || hasEnd) && !markerMatch) {
+      throw new CoreError('rules_invalid', '接入规则标记不完整；请先修复，setup 不会覆盖。');
+    }
+
+    const trimmedBlock = block.trim();
+    const next = markerMatch
+      ? previous.replace(markerPattern, () => trimmedBlock)
+      : previous
+        ? `${previous.replace(/\s+$/, '')}\n\n${trimmedBlock}\n`
+        : `${trimmedBlock}\n`;
+
+    const existingMap = readMap(mapPath);
+    const existingPolicy = getMaintenancePolicy(existingMap);
+    const hadPolicy = Boolean(
+      existingMap && typeof existingMap === 'object'
+      && existingMap.settings && typeof existingMap.settings === 'object'
+      && Object.prototype.hasOwnProperty.call(existingMap.settings, MAINTENANCE_FILE)
+    );
+    const hadExplicitPolicy = Boolean(existingPolicy.configured);
+    const policy = {
+      autoUpdate: options.noAutoUpdate ? false : options.autoUpdate ? true : hadExplicitPolicy ? Boolean(existingPolicy.autoUpdate) : true,
+      autoScan: Boolean(existingPolicy.autoScan),
+      maxMapAgeHours: maxAgeHours !== null ? maxAgeHours : Number(existingPolicy.maxMapAgeHours),
+      configured: true
+    };
+    const policyChanged = !hadPolicy || !hadExplicitPolicy
+      || Boolean(existingPolicy.autoUpdate) !== policy.autoUpdate
+      || Boolean(existingPolicy.autoScan) !== policy.autoScan
+      || Number(existingPolicy.maxMapAgeHours) !== policy.maxMapAgeHours
+      || Boolean(existingPolicy.configured) !== policy.configured;
+
+    const rulesChanged = previous !== next;
+    const fields = {
+      rulesFile: rulesPath,
+      mapFile: mapPath,
+      rulesChanged,
+      preview: block,
+      agentVerified: false,
+      maintenance: policy,
+      maintenanceChanged: policyChanged
+    };
+
+    if (options.whatIf) return result('setup', 'planned', fields);
+
+    if (!existingMap) {
+      const scanRes = await runScan({ ...options, maintenancePolicy: policy }, { ...context, env, platform, repoRoot });
+      if (!scanRes.ok) {
+        return result('setup', scanRes.status || 'operation_failed', {
+          message: scanRes.message || '建图失败，未写入维护策略。',
+          mapFile: mapPath,
+          rulesFile: rulesPath
+        }, false);
+      }
+    } else if (policyChanged || !existingPolicy.configured) {
+      await withMapLock(mapPath, async () => {
+        const raw = readMap(mapPath);
+        if (!raw) throw new CoreError('operation_failed', '建图失败，未写入维护策略。');
+        const map = cloneMap(raw);
+        map.settings = map.settings && typeof map.settings === 'object' && !Array.isArray(map.settings) ? map.settings : {};
+        map.settings[MAINTENANCE_FILE] = { ...policy };
+        await saveMap(map, { env, platform, mapPath, previousMap: raw, selectPreferred });
+      });
+    }
+
+    if (rulesChanged) {
+      if (previous) {
+        const backup = `${rulesPath}.toolkit-map-${formatBackupStamp()}-${randomBytes(3).toString('hex')}.bak`;
+        await writeAtomicUtf8(backup, previous, { bom: isWindowsPlatform(platform) });
+        fields.backup = backup;
+      }
+      await writeAtomicUtf8(rulesPath, next, { bom: isWindowsPlatform(platform) });
+    }
+
+    fields.hint = policy.autoUpdate
+      ? '配置已写入。agent 可在 find 返回 maintenance.autoAllowed 时自动定向 update；scan / install / add 仍需确认。新开 agent 会话验证它实际先查询地图。'
+      : '配置已写入，但自动 update 已关闭；agent 遇到地图维护需求时会先询问。新开 agent 会话验证它实际先查询地图。';
+    return result('setup', 'ok', fields);
+  } catch (error) {
+    return failResult('setup', error);
+  }
+}
+
 // ---------- dispatchers ----------
 
 export async function runWriteAction(action, options = {}, context = {}) {
@@ -539,6 +718,7 @@ export async function runWriteAction(action, options = {}, context = {}) {
 
 export async function runAction(action, options = {}, context = {}) {
   const name = String(action ?? '').toLowerCase();
+  if (name === 'setup') return runSetup(options, context);
   if (WRITE_ACTIONS.includes(name)) return runWriteAction(name, options, context);
   if (['status', 'find', 'doctor'].includes(name)) {
     const { runReadOnlyAction } = await import('./readonly.mjs');

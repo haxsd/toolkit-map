@@ -60,7 +60,7 @@ portable 工具落在 `~/toolchains/<工具>/<版本>/`；`-Via winget` 由包�
 
 ## 支持范围
 
-Windows / macOS / Linux 均已支持通过 `bin/toolkit-map.mjs` 与 `mcp/server.mjs` 执行完整的只读查询（`status` / `find` / `doctor` / `toolkit://map/summary`）及地图维护（`scan` / `update` / `add`）；`setup`、`install` 与 `quickstart` 入口及 `census.ps1` 仍对应 Windows PowerShell 5.1/7，Unix 扫描内核另有 `census.sh`。复杂 mise 配置交给管理器，不猜测其含义。
+Windows / macOS / Linux 均已支持通过 `bin/toolkit-map.mjs` 与 `mcp/server.mjs` 执行完整的只读查询（`status` / `find` / `doctor` / `toolkit://map/summary`）、地图维护（`scan` / `update` / `add`）以及跨平台接入闭环（`setup` / `quickstart`）；`install` 动作与 `census.ps1` 仍对应 Windows PowerShell 5.1/7，Unix 扫描内核另有 `census.sh`。复杂 mise 配置交给管理器，不猜测其含义。
 
 向用户报告时区分：项目要求什么、机器发现哪些副本、当前命令解析到谁。发现范围和验证状态都必须保留。
 

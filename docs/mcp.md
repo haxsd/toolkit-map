@@ -2,7 +2,7 @@
 
 MCP 适配器把 toolkit-map 暴露成查询工具，客户端直接调用，不再只依赖模型“记得先读规则文件”。查询工具严格只读；维护动作由显式维护工具执行，见[维护工具](#维护工具)。
 
-- `toolkit_find`：按项目声明查工具的绝对路径、版本、验证状态；不执行新候选、不写地图，只读发现的新候选保持未验证；返回 `maintenance`（地图年龄、待验证候选、建议动作、`autoAllowed`）；
+- `toolkit_find`：按项目声明查工具的绝对路径、版本、验证状态；不执行新候选、不写地图，只读发现的新候选保持未验证；可选 `compact:true` 压缩过多候选条目以节省上下文；返回 `maintenance`（地图年龄、待验证候选、建议动作、`autoAllowed`）；
 - `toolkit_status`：地图是否存在、多旧、PATH 是否变化；
 - `toolkit_doctor`：宿主、地图、新鲜度与项目规则接入检查。
 
@@ -34,7 +34,7 @@ $node
 & $node mcp\server.mjs --print-config
 ```
 
-想连同项目 `AGENTS.md` 一起接入时，可以用 `scripts/quickstart.ps1 -Project <目录> -Mcp -WriteMcp`：它先执行 `setup`，再用地图找到 Node 18+，**核对 `--print-config` 的退出码和 JSON/TOML，并执行 `--check` 做启动检查**，全部通过后才把配置写入客户端文件（`-McpClient` 支持 `cursor`（默认写 `.cursor/mcp.json`）、`claude`（写 `.mcp.json`）、`codex`（自动备份并安全整段替换 `~/.codex/config.toml` 的 `[mcp_servers.toolkit-map]`）、`both`（Cursor + Claude）与 `all`（三者全写））。已有文件会先备份，其他已有服务器条目保留；已有文件格式不合法或结构不符合预期时拒绝覆盖。
+想连同项目 `AGENTS.md` 一起接入时，Windows 可运行 `scripts/quickstart.ps1 -Project <目录> -Mcp -WriteMcp`，Windows / macOS / Linux 均支持 `node bin/toolkit-map.mjs quickstart --project <目录> --mcp --write-mcp`：两者都先执行 `setup`，再用地图找到 Node 18+，**核对 `--print-config` 的退出码和 JSON/TOML，并执行 `--check` 做启动检查**，全部通过后才把配置写入客户端文件（`-McpClient` / `--mcp-client` 支持 `cursor`（默认写 `.cursor/mcp.json`）、`claude`（写 `.mcp.json`）、`codex`（自动备份并安全整段替换 `~/.codex/config.toml` 的 `[mcp_servers.toolkit-map]`）、`both`（Cursor + Claude）与 `all`（三者全写））。已有文件会先备份，其他已有服务器条目保留；已有文件格式不合法或结构不符合预期时拒绝覆盖。
 
 `-McpClient claude` 只选择 MCP 配置文件，不会自动改变规则文件；默认仍是 `AGENTS.md`。如果要让 Claude Code 读取项目 `CLAUDE.md`，同时显式传入 `-RulesFile (Join-Path $project 'CLAUDE.md')`。可以先加 `-WhatIf` 查看规则目标。
 
@@ -251,7 +251,7 @@ claude mcp list           # 应看到 plugin:toolkit-map:toolkit-map … Connect
 
 ## 限制
 
-- MCP 服务器基于 `core/` 内核支持 Windows / macOS / Linux 上的只读与维护动作；部分安装与包装能力（如 `scripts/map.ps1 install` 与 `scripts/quickstart.ps1`）仍主要面向 Windows。
+- MCP 服务器基于 `core/` 内核支持 Windows / macOS / Linux 上的只读、维护与跨平台 `bin/toolkit-map.mjs` 的 `setup` / `quickstart` 接入闭环；仅 `scripts/map.ps1 install` 与 `-NoWindowLauncher` 等包装能力面向 Windows。
 - 只读查询与 `toolkit://map/summary` 不缓存跨调用选择结果；每次调用都按当前磁盘状态与项目声明校验候选，不会返回失效或过期选择。
 - `toolkit_find` 只读：不执行新候选、不写地图；新候选保持未验证，必须通过显式 `scan` / `update` / `add` 验证后才可能被选中。搜索范围不是全盘扫描。
 - 维护工具默认预览；执行 `scan` / `update` / `add` 可能探测本机候选程序，必须取得用户授权，且不安装工具、不改 PATH。

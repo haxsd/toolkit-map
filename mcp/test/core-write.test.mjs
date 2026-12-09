@@ -33,8 +33,9 @@ import {
   writeAtomicUtf8,
   writeMapSummarySafe
 } from '../../core/storage.mjs';
-import { runScan, runUpdate, runAdd, WRITE_ACTIONS } from '../../core/write.mjs';
-import { runStatus, runFind } from '../../core/readonly.mjs';
+import { runScan, runSetup, runUpdate, runAdd, WRITE_ACTIONS } from '../../core/write.mjs';
+import { runDoctor, runStatus, runFind } from '../../core/readonly.mjs';
+import { MCP_CLIENTS, runQuickstart } from '../../core/quickstart.mjs';
 import { parseCliArgs } from '../../bin/toolkit-map.mjs';
 
 const REPO_ROOT = path.resolve(fileURLToPath(new URL('../../', import.meta.url)));
@@ -761,4 +762,237 @@ test('cli: add / status / find / update / doctor 端到端', { timeout: 120000 }
   const notFound = await runCliProcess(['find', 'no-such-cli-tool-xyz', '--map-file', mapFile, '--skip-scan', '--json'], env);
   assert.equal(notFound.code, 1);
   assert.equal(JSON.parse(notFound.stdout).ok, false);
+});
+
+test('find: compact 模式截断过多候选并将命中项置顶', async (t) => {
+  const dir = tempDir(t);
+  const env = isolatedEnv(dir);
+  const mapFile = path.join(dir, 'map.json');
+  const paths = [];
+  for (let i = 1; i <= 7; i += 1) {
+    const exe = makeVersionTool(path.join(dir, `t${i}`), 'demo', `demo ${i}.0.0`);
+    paths.push(exe);
+    const added = await runAdd({ tool: 'demo', path: exe, mapFile, prefer: i === 2 }, { env });
+    assert.equal(added.ok, true);
+  }
+
+  const full = runFind({ tool: 'demo', mapFile, skipScan: true }, { env });
+  assert.equal(full.ok, true);
+  assert.equal(full.candidates.length, 7);
+  assert.equal(full.candidatesTruncated, undefined);
+
+  const compact = runFind({ tool: 'demo', mapFile, skipScan: true, compact: true }, { env });
+  assert.equal(compact.ok, true);
+  assert.equal(compact.path, paths[1]);
+  assert.equal(compact.candidates.length, 5);
+  assert.equal(compact.candidates[0].path, paths[1]);
+  assert.equal(compact.candidatesTruncated, true);
+  assert.equal(compact.candidateCount, 7);
+  assert.equal(compact.candidates[0].note, undefined);
+});
+
+test('setup + doctor: WhatIf 预览、备份、标记校验与跨平台 CLI 规则块', async (t) => {
+  const dir = tempDir(t);
+  const projectDir = path.join(dir, 'proj');
+  mkdirSync(projectDir, { recursive: true });
+  const env = isolatedEnv(dir);
+  const mapFile = path.join(dir, 'map.json');
+  const rulesFile = path.join(projectDir, 'AGENTS.md');
+
+  // 预先放一张空壳地图避免触发全盘 scan，专注测 setup 策略更新与规则写入。
+  await writeAtomicUtf8(mapFile, JSON.stringify({
+    schemaVersion: 2,
+    warehouse: path.join(dir, 'toolchains'),
+    tools: {},
+    scannedAt: new Date().toISOString(),
+    pathSnapshot: ''
+  }));
+
+  const preview = await runSetup({ project: projectDir, rulesFile, mapFile, whatIf: true }, { env });
+  assertResultShape(preview, 'setup');
+  assert.equal(preview.status, 'planned');
+  assert.equal(preview.rulesChanged, true);
+  assert.equal(existsSync(rulesFile), false, 'WhatIf 不能写入规则文件');
+
+  // 已有自定义内容的 AGENTS.md 在接入时保留原有正文并备份 .bak。
+  writeFileSync(rulesFile, '# Project Notes\n\nKeep me.\n', 'utf8');
+  const applied = await runSetup({ project: projectDir, rulesFile, mapFile, noAutoUpdate: true }, { env });
+  assert.equal(applied.ok, true);
+  assert.equal(applied.maintenance.autoUpdate, false);
+  assert.ok(applied.backup && existsSync(applied.backup), '已有文件修改时必须生成备份');
+  const rulesText = readFileSync(rulesFile, 'utf8').replace(/^\ufeff/, '');
+  assert.match(rulesText, /Keep me\./);
+  assert.match(rulesText, /<!-- toolkit-map:begin -->[\s\S]*<!-- toolkit-map:end -->/);
+
+  // 损坏标记块：setup 必须拒绝覆盖并返回 rules_invalid。
+  const brokenRules = path.join(projectDir, 'BROKEN.md');
+  writeFileSync(brokenRules, '<!-- toolkit-map:begin -->\nbroken without end\n', 'utf8');
+  const rejected = await runSetup({ project: projectDir, rulesFile: brokenRules, mapFile }, { env });
+  assert.equal(rejected.ok, false);
+  assert.equal(rejected.status, 'rules_invalid');
+
+  // 模拟 Linux 平台：setup 写入 bin/toolkit-map.mjs 命令块且 doctor 通过 integration 检查。
+  const linuxRules = path.join(dir, 'LINUX_AGENTS.md');
+  const linuxMap = '/tmp/toolkit-test/map.json';
+  const linuxPreview = await runSetup({
+    project: projectDir,
+    rulesFile: linuxRules,
+    mapFile: linuxMap,
+    whatIf: true
+  }, { env, platform: 'linux', repoRoot: REPO_ROOT });
+  assert.equal(linuxPreview.ok, true, linuxPreview.message);
+  assert.match(linuxPreview.preview, /bin[\\/]toolkit-map\.mjs/);
+  assert.doesNotMatch(linuxPreview.preview, /scripts[\\/]map\.ps1/);
+
+  // 落盘走真实 setup + doctor integration 检查：Windows 验证 scripts/map.ps1，Ubuntu/macOS CI 验证 bin/toolkit-map.mjs。
+  const hostDoctor = runDoctor({ project: projectDir, rulesFile, mapFile }, { env, repoRoot: REPO_ROOT });
+  assert.equal(hostDoctor.ok, true, JSON.stringify(hostDoctor.checks));
+  assert.equal(hostDoctor.checks.find((item) => item.name === 'integration')?.ok, true);
+
+  if (!IS_WINDOWS) {
+    const posixRules = path.join(dir, 'POSIX_AGENTS.md');
+    const posixSetup = await runSetup({
+      project: projectDir,
+      rulesFile: posixRules,
+      mapFile,
+      maxAgeHours: 12
+    }, { env, repoRoot: REPO_ROOT });
+    assert.equal(posixSetup.ok, true, posixSetup.message);
+    assert.equal(posixSetup.maintenance.maxMapAgeHours, 12);
+    const posixDoctor = runDoctor({ project: projectDir, rulesFile: posixRules, mapFile }, { env, repoRoot: REPO_ROOT });
+    assert.equal(posixDoctor.checks.find((item) => item.name === 'integration')?.ok, true);
+  }
+});
+
+test('quickstart: WhatIf / all 客户端写入 / Codex TOML 子表替换 / 坏文件原子回绝', { timeout: 60000 }, async (t) => {
+  assert.deepEqual(MCP_CLIENTS, ['cursor', 'claude', 'codex', 'both', 'all']);
+  const dir = tempDir(t);
+  const projectDir = path.join(dir, 'proj');
+  mkdirSync(projectDir, { recursive: true });
+  const codexFile = path.join(dir, 'codex', 'config.toml');
+  const mapFile = path.join(dir, 'map.json');
+  const rulesFile = path.join(projectDir, 'AGENTS.md');
+  const env = isolatedEnv(dir, { TOOLKIT_MAP_CODEX_CONFIG: codexFile });
+
+  // 预先登记当前运行的真实 node.exe（18+），避免测试触发全盘扫描。
+  const addedNode = await runAdd({ tool: 'node', path: process.execPath, mapFile, prefer: true }, { env });
+  assert.equal(addedNode.ok, true);
+
+  // 1. WhatIf 预览
+  const plan = await runQuickstart({
+    project: projectDir,
+    rulesFile,
+    mapFile,
+    mcp: true,
+    mcpClient: 'all',
+    writeMcp: true,
+    whatIf: true
+  }, { env, repoRoot: REPO_ROOT });
+  assert.equal(plan.ok, true);
+  assert.equal(plan.status, 'planned');
+  assert.equal(plan.exitCode, 0);
+  assert.equal(plan.mcp.targets.length, 3);
+  assert.equal(existsSync(rulesFile), false);
+  assert.equal(existsSync(codexFile), false);
+
+  // 2. 在 Codex config.toml 放已有表、注释与旧子表，确认替换时保留他人节并消掉旧子表、且无 UTF-8 BOM。
+  mkdirSync(path.dirname(codexFile), { recursive: true });
+  writeFileSync(codexFile, [
+    '# User config',
+    'model = "gpt-5"',
+    '',
+    '[mcp_servers.toolkit-map]',
+    'command = "old-node"',
+    '',
+    '[mcp_servers.toolkit-map.env]',
+    'OLD = "stale"',
+    '',
+    '[mcp_servers.other]',
+    'command = "npx"',
+    ''
+  ].join('\n'), 'utf8');
+
+  const okRun = await runQuickstart({
+    project: projectDir,
+    rulesFile,
+    mapFile,
+    mcp: true,
+    mcpClient: 'all',
+    writeMcp: true
+  }, { env, repoRoot: REPO_ROOT });
+  assert.equal(okRun.ok, true, okRun.message);
+  assert.equal(okRun.exitCode, 0);
+  assert.equal(okRun.mcp.written.length, 3);
+
+  const cursorRaw = readFileSync(path.join(projectDir, '.cursor', 'mcp.json'));
+  assert.notEqual(cursorRaw[0], 0xef, 'JSON MCP 配置不得写 UTF-8 BOM');
+  const cursorCfg = JSON.parse(cursorRaw.toString('utf8'));
+  assert.equal(cursorCfg.mcpServers['toolkit-map'].env.TOOLKIT_MAP_PROJECT, projectDir);
+  assert.equal(cursorCfg.mcpServers['toolkit-map'].env.TOOLKIT_MAP_FILE, mapFile);
+
+  const codexBytes = readFileSync(codexFile);
+  assert.notEqual(codexBytes[0], 0xef, 'Codex TOML 配置不得写 UTF-8 BOM');
+  const codexText = codexBytes.toString('utf8');
+  assert.match(codexText, /# User config/);
+  assert.match(codexText, /\[mcp_servers\.other\]/);
+  assert.doesNotMatch(codexText, /\[mcp_servers\.toolkit-map\.env\]/);
+  assert.doesNotMatch(codexText, /old-node/);
+  assert.equal((codexText.match(/\[mcp_servers\.toolkit-map\]/g) ?? []).length, 1);
+
+  // 3. 损坏 Claude .mcp.json 时预检查应拒绝全部写入（不破坏 Cursor 配置），退出码 2。
+  const badClaude = path.join(projectDir, '.mcp.json');
+  writeFileSync(badClaude, '{ broken json', 'utf8');
+  const beforeCursor = readFileSync(path.join(projectDir, '.cursor', 'mcp.json'), 'utf8');
+  const partial = await runQuickstart({
+    project: projectDir,
+    rulesFile,
+    mapFile,
+    mcp: true,
+    mcpClient: 'both',
+    writeMcp: true
+  }, { env, repoRoot: REPO_ROOT });
+  assert.equal(partial.ok, false);
+  assert.equal(partial.exitCode, 2);
+  assert.equal(partial.status, 'attention_required');
+  assert.equal(partial.mcp.written.length, 0);
+  assert.equal(readFileSync(path.join(projectDir, '.cursor', 'mcp.json'), 'utf8'), beforeCursor);
+
+  // 4. 不存在的项目返回退出码 1。
+  const badProj = await runQuickstart({ project: path.join(dir, 'does-not-exist') }, { env });
+  assert.equal(badProj.ok, false);
+  assert.equal(badProj.exitCode, 1);
+  assert.equal(badProj.status, 'invalid_project');
+});
+
+test('cli: 解析 setup / quickstart 参数并执行 --what-if', { timeout: 60000 }, async (t) => {
+  const qs = parseCliArgs([
+    'quickstart', '--project', '/repo', '--mcp', '--mcp-client', 'all', '--write-mcp', '--what-if', '--compact', '--json'
+  ]);
+  assert.equal(qs.action, 'quickstart');
+  assert.equal(qs.json, true);
+  assert.equal(qs.options.mcp, true);
+  assert.equal(qs.options.mcpClient, 'all');
+  assert.equal(qs.options.writeMcp, true);
+  assert.equal(qs.options.whatIf, true);
+  assert.equal(qs.options.compact, true);
+
+  const dir = tempDir(t);
+  const env = isolatedEnv(dir);
+  const mapFile = path.join(dir, 'map.json');
+  await writeAtomicUtf8(mapFile, JSON.stringify({
+    schemaVersion: 2,
+    warehouse: path.join(dir, 'toolchains'),
+    tools: {},
+    scannedAt: new Date().toISOString(),
+    pathSnapshot: ''
+  }));
+
+  const cliPlan = await runCliProcess([
+    'quickstart', '--project', dir, '--map-file', mapFile, '--mcp', '--mcp-client', 'both', '--what-if', '--json'
+  ], env);
+  assert.equal(cliPlan.code, 0, cliPlan.stderr);
+  const parsed = JSON.parse(cliPlan.stdout);
+  assert.equal(parsed.action, 'quickstart');
+  assert.equal(parsed.status, 'planned');
+  assert.equal(parsed.mcp.targets.length, 2);
 });

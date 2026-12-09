@@ -15,8 +15,8 @@
 | scripts/quickstart.ps1 | 项目接入：执行 setup，按需查找 Node 18+；`-Mcp` 打印配置，`-WriteMcp` 写入 Cursor/Claude 项目级配置及 Codex 全局配置（`-McpClient cursor\|claude\|codex\|both\|all`，备份并安全整段替换，保留其他服务器）；`-WhatIf` 只预览 |
 | scripts/build-release.ps1 | 从 HEAD 构建运行时 ZIP（剥离测试/CI，包含 `core/`、`bin/` 与 `mcp/lib/backend.mjs`）并生成 SHA256；发布 workflow 复用同一脚本 |
 | scripts/demo.ps1 | 临时地图上的 2 分钟演示，不读写本机地图 |
-| core/ | 零依赖 Node 18+ ESM 跨平台内核（只读快路径、探测与写动作、`runRedactedSummary`、17 种声明读取、文件锁与原子写入） |
-| bin/toolkit-map.mjs | 基于 `core/` 的跨平台命令行入口（Windows / macOS / Linux） |
+| core/ | 零依赖 Node 18+ ESM 跨平台内核（只读快路径、探测与写动作、`quickstart.mjs`、17 种声明读取、文件锁与原子写入） |
+| bin/toolkit-map.mjs | 基于 `core/` 的跨平台命令行入口（Windows / macOS / Linux，覆盖 `status` / `find` / `doctor` / `scan` / `update` / `add` / `setup` / `quickstart`） |
 | mcp/ | 零依赖 Node 18+ MCP stdio 适配器（查询与维护工具、`toolkit://map/summary` Resource、`lib/backend.mjs` 混合后端路由）与测试 |
 | schemas/ | v1.0 契约的 JSON Schema（result v2、map v2）与状态枚举 |
 | tests/ | 隔离回归测试 |
@@ -92,4 +92,4 @@ census-text.tsv 与 census-data.tsv 是两个扫描内核的唯一数据来源�
 
 输出 `dist/toolkit-map-v<版本>-runtime.zip` 与同名 `.sha256`；`tests/release-package.ps1` 会在临时目录复用同一脚本并检查包内容。提交前可用 `TOOLKIT_MAP_NODE=<已验证 Node 绝对路径>` 运行 `tests/release-package.ps1 -WorktreePreflight`，检查当前工作树的临时运行时布局；它不是正式打包，不能替代提交后对 HEAD 的发布包验证。
 
-仍待扩展：Unix 地图动作、更多管理器/平台适配器、复杂声明委托。bootstrap 的可选环境配置与 setup 的规则接入保持分开。
+仍待扩展：更多管理器/平台适配器与复杂声明委托。bootstrap 的可选环境配置与 setup 的规则接入保持分开。

@@ -1,6 +1,6 @@
 {
   "name": "toolkit-map-mcp",
-  "version": "2.3.1",
+  "version": "2.4.0",
   "private": true,
   "description": "MCP stdio adapter for toolkit-map: read-only local tool lookup plus explicit map maintenance for AI coding agents.",
   "type": "module",
@@ -13,7 +13,7 @@
   "scripts": {
     "start": "node server.mjs",
     "test": "node --test test/protocol.test.mjs test/runner.test.mjs test/server.test.mjs test/maintenance.test.mjs test/integration.test.mjs test/contract.test.mjs test/maintenance-integration.test.mjs test/core-parity.test.mjs test/core-write.test.mjs",
-    "check": "node --check server.mjs && node --check lib/protocol.mjs && node --check lib/runner.mjs && node --check lib/tools.mjs && node --check lib/backend.mjs && node --check ../core/version.mjs && node --check ../core/classifier.mjs && node --check ../core/declarations.mjs && node --check ../core/storage.mjs && node --check ../core/discovery.mjs && node --check ../core/readonly.mjs && node --check ../core/prober.mjs && node --check ../core/write.mjs && node --check ../bin/toolkit-map.mjs"
+    "check": "node --check server.mjs && node --check lib/protocol.mjs && node --check lib/runner.mjs && node --check lib/tools.mjs && node --check lib/backend.mjs && node --check ../core/version.mjs && node --check ../core/classifier.mjs && node --check ../core/declarations.mjs && node --check ../core/storage.mjs && node --check ../core/discovery.mjs && node --check ../core/readonly.mjs && node --check ../core/prober.mjs && node --check ../core/write.mjs && node --check ../core/quickstart.mjs && node --check ../bin/toolkit-map.mjs"
   },
   "license": "MIT"
 }

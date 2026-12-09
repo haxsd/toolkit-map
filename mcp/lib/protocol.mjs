@@ -24,7 +24,7 @@ const MAX_NOTE_LENGTH = 4000;
 const TOOL_NAME_PATTERN = /^[a-z0-9][a-z0-9._+-]*$/;
 const ACTION_PATTERN = /^[a-z][a-z0-9_-]*$/;
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/;
-const BOOLEAN_ARGUMENTS = new Set(['confirm', 'prefer', 'bundle']);
+const BOOLEAN_ARGUMENTS = new Set(['confirm', 'prefer', 'bundle', 'compact']);
 const TOOL_ARGUMENT_TOOLS = new Set(['toolkit_find', 'toolkit_update', 'toolkit_add']);
 const ACTION_BY_TOOL = {
   toolkit_find: 'find',
@@ -310,11 +310,14 @@ export function createProtocolHandler({
     const signal = context?.signal;
     const run = (action, options) => (signal ? runMap(action, options, { signal }) : runMap(action, options));
     if (name === 'toolkit_find') {
-      return run('find', {
+      const options = {
         tool: args.tool,
         project: projectFrom(args),
         version: args.version || ''
-      });
+      };
+      // 只在显式 true 时带上，保持既有 mock 断言的 deepEqual 兼容。
+      if (args.compact === true) options.compact = true;
+      return run('find', options);
     }
     if (name === 'toolkit_status') {
       return run('status', {});

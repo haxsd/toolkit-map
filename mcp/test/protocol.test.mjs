@@ -495,3 +495,23 @@ test('resources/read prefers the injected summary reader', async () => {
   // 注入的实现完全接管，不再走 runMap。
   assert.deepEqual(calls, []);
 });
+
+test('toolkit_find forwards compact only when explicitly true and rejects non-booleans', async () => {
+  const { handler, calls } = createHarness();
+  await handler.handle(legacyRequest(28, 'tools/call', {
+    name: 'toolkit_find',
+    arguments: { tool: 'node' }
+  }));
+  await handler.handle(legacyRequest(29, 'tools/call', {
+    name: 'toolkit_find',
+    arguments: { tool: 'node', compact: true }
+  }));
+  const invalid = await handler.handle(legacyRequest(30, 'tools/call', {
+    name: 'toolkit_find',
+    arguments: { tool: 'node', compact: 'yes' }
+  }));
+
+  assert.deepEqual(calls[0], { action: 'find', options: { tool: 'node', project: 'D:\\default-project', version: '' } });
+  assert.deepEqual(calls[1], { action: 'find', options: { tool: 'node', project: 'D:\\default-project', version: '', compact: true } });
+  assert.equal(invalid.error.code, -32602);
+});

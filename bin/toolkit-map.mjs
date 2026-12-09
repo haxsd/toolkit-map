@@ -14,17 +14,18 @@ import { fileURLToPath } from 'node:url';
 const PRODUCT_ROOT = path.resolve(fileURLToPath(new URL('../', import.meta.url)));
 
 const BOOLEAN_FLAGS = new Set([
-  'json', 'prefer', 'bundle', 'allow-ide-host', 'skip-scan', 'help'
+  'json', 'prefer', 'bundle', 'allow-ide-host', 'skip-scan', 'help',
+  'what-if', 'auto-update', 'no-auto-update', 'mcp', 'write-mcp', 'compact'
 ]);
 const VALUE_FLAGS = new Set([
-  'project', 'version', 'path', 'note', 'map-file', 'max-age-hours', 'rules-file', 'throttle', 'tool'
+  'project', 'version', 'path', 'note', 'map-file', 'max-age-hours', 'rules-file', 'throttle', 'tool', 'mcp-client'
 ]);
 // 单字母缩写：-h / -v 是所有人都会敲的短形式。
 const SHORT_FLAGS = new Map([
   ['h', 'help'],
   ['v', 'version']
 ]);
-const ACTIONS = ['status', 'find', 'doctor', 'scan', 'update', 'add', 'help'];
+const ACTIONS = ['status', 'find', 'doctor', 'scan', 'update', 'add', 'setup', 'quickstart', 'help'];
 
 // -PascalCase / -camelCase → kebab-case。
 function normalizeFlag(name) {
@@ -104,6 +105,13 @@ export function parseCliArgs(argv = []) {
   if (raw['skip-scan']) options.skipScan = true;
   if (raw.bundle) options.bundle = true;
   if (raw.prefer) options.prefer = true;
+  if (raw.compact) options.compact = true;
+  if (raw['what-if']) options.whatIf = true;
+  if (raw['auto-update']) options.autoUpdate = true;
+  if (raw['no-auto-update']) options.noAutoUpdate = true;
+  if (raw.mcp) options.mcp = true;
+  if (raw['write-mcp']) options.writeMcp = true;
+  if (raw['mcp-client'] !== undefined) options.mcpClient = raw['mcp-client'];
   if (raw.note !== undefined) options.note = raw.note;
   if (raw.path !== undefined) options.path = raw.path;
 
@@ -136,9 +144,50 @@ function formatHuman(res) {
   if (res.path) lines.push(`  路径：${res.path}`);
   if (res.version) lines.push(`  版本：${res.version}`);
   if (res.reason) lines.push(`  依据：${res.reason}`);
+  if (res.requirement?.version) {
+    lines.push(`  要求：${res.requirement.version}${res.requirement.source ? `（来源：${res.requirement.source}）` : ''}`);
+  }
   if (Number.isInteger(res.tools)) lines.push(`  工具数：${res.tools}`);
   if (Array.isArray(res.tools)) lines.push(`  已更新：${res.tools.join(', ') || '（无）'}`);
   if (res.mapFile) lines.push(`  地图：${res.mapFile}`);
+  if (res.rulesFile) lines.push(`  规则：${res.rulesFile}`);
+  if (res.backup) lines.push(`  备份：${res.backup}`);
+  if (res.maintenance?.policy && res.action === 'status') {
+    lines.push(`  策略：autoUpdate=${Boolean(res.maintenance.policy.autoUpdate)}`);
+  } else if (res.action === 'setup' && res.maintenance) {
+    lines.push(`  策略：autoUpdate=${Boolean(res.maintenance.autoUpdate)} · maxMapAgeHours=${res.maintenance.maxMapAgeHours}`);
+  }
+  if (Array.isArray(res.checks) && res.checks.length) {
+    lines.push('  检查项：');
+    for (const check of res.checks) {
+      const icon = check.ok ? '✓' : '✗';
+      lines.push(`    ${icon} ${check.name}${check.detail ? ` — ${check.detail}` : ''}`);
+    }
+  }
+  if (res.action === 'find' && Array.isArray(res.candidates) && res.candidates.length) {
+    const shown = res.candidates.slice(0, 8);
+    const total = Number.isInteger(res.candidateCount) ? res.candidateCount : res.candidates.length;
+    lines.push(`  候选（显示 ${shown.length}/${total}）：`);
+    for (const candidate of shown) {
+      const picked = res.path && candidate.path === res.path ? '*' : ' ';
+      const flags = [candidate.verification || 'unknown'];
+      if (candidate.isShim) flags.push('shim');
+      if (candidate.source) flags.push(candidate.source);
+      lines.push(`   ${picked} ${candidate.version || '?'} [${flags.join(', ')}] ${candidate.path}`);
+    }
+  }
+  if (res.action === 'quickstart' && res.mcp?.enabled) {
+    lines.push(`  MCP 客户端：${res.mcp.client}${res.mcp.write ? '（写入）' : '（仅预览）'}`);
+    if (res.mcp.node?.path) lines.push(`  MCP Node：${res.mcp.node.path}（${res.mcp.node.version}）`);
+    for (const item of Array.isArray(res.mcp.written) ? res.mcp.written : []) {
+      lines.push(`    ✓ 已写入 ${item.name}：${item.path}${item.backup ? `（备份：${item.backup}）` : ''}`);
+    }
+    if (!res.mcp.written?.length && Array.isArray(res.mcp.targets)) {
+      for (const target of res.mcp.targets) {
+        lines.push(`    · 目标 ${target.name}：${target.path}`);
+      }
+    }
+  }
   if (res.hint) lines.push(`  提示：${res.hint}`);
   if (res.summaryWarning) lines.push(`  警告：${res.summaryWarning}`);
   return lines.join('\n');
@@ -148,24 +197,27 @@ const HELP_TEXT = [
   'toolkit-map —— 本机工具地图（跨平台 CLI）',
   '',
   '用法：',
-  '  toolkit-map status   [--json]',
-  '  toolkit-map find     <工具> [--project <目录>] [--version <要求>] [--json]',
-  '  toolkit-map doctor   [--project <目录>] [--bundle] [--json]',
-  '  toolkit-map scan     [--throttle <n>] [--json]',
-  '  toolkit-map update   [工具] [--json]',
-  '  toolkit-map add      <工具> --path <绝对路径> [--note <备注>] [--prefer] [--json]',
+  '  toolkit-map status     [--json]',
+  '  toolkit-map find       <工具> [--project <目录>] [--version <要求>] [--compact] [--json]',
+  '  toolkit-map doctor     [--project <目录>] [--rules-file <路径>] [--bundle] [--json]',
+  '  toolkit-map scan       [--throttle <n>] [--json]',
+  '  toolkit-map update     [工具] [--json]',
+  '  toolkit-map add        <工具> --path <绝对路径> [--note <备注>] [--prefer] [--json]',
+  '  toolkit-map setup      [--project <目录>] [--rules-file <路径>] [--no-auto-update] [--what-if] [--json]',
+  '  toolkit-map quickstart [--project <目录>] [--mcp [--mcp-client cursor|claude|codex|both|all] [--write-mcp]] [--what-if] [--json]',
   '',
   '通用：--map-file <路径>、--max-age-hours <n>、--allow-ide-host、--skip-scan',
   '参数也接受 PowerShell 风格：-Project、-Version、-Path、-MapFile、-Json …'
 ].join('\n');
 
 async function loadKernel() {
-  const [readonlyModule, writeModule, storageModule] = await Promise.all([
+  const [readonlyModule, writeModule, storageModule, quickstartModule] = await Promise.all([
     import('../core/readonly.mjs'),
     import('../core/write.mjs'),
-    import('../core/storage.mjs')
+    import('../core/storage.mjs'),
+    import('../core/quickstart.mjs')
   ]);
-  return { ...readonlyModule, ...writeModule, ...storageModule };
+  return { ...readonlyModule, ...writeModule, ...storageModule, ...quickstartModule };
 }
 
 export async function runCli(argv = process.argv.slice(2), io = {}) {
@@ -214,9 +266,12 @@ export async function runCli(argv = process.argv.slice(2), io = {}) {
   }
 
   const context = { env, platform, repoRoot: PRODUCT_ROOT };
-  const result = await kernel.runAction(parsed.action, parsed.options, context);
+  const result = parsed.action === 'quickstart'
+    ? await kernel.runQuickstart(parsed.options, context)
+    : await kernel.runAction(parsed.action, parsed.options, context);
   if (parsed.json) stdout.write(`${JSON.stringify(result)}\n`);
   else stdout.write(`${formatHuman(result)}\n`);
+  if (Number.isInteger(result?.exitCode)) return result.exitCode;
   return result.ok ? 0 : 1;
 }
 

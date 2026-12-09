@@ -126,6 +126,21 @@ test('version: vendor prefixes and java legacy numbering', () => {
 
   assert.equal(isRequirementSupported('~> 3'), false);
   assert.equal(isRequirementSupported('>=18,<22'), true);
+
+  // PEP 440 ~= 兼容发行版操作符
+  assert.equal(isRequirementSupported('~=3.11'), true);
+  assert.equal(isRequirementSupported('~=3.11.2'), true);
+  assert.equal(isRequirementSupported('~=3'), false);
+  assert.equal(versionSatisfies('3.11.0', '~=3.11'), true);
+  assert.equal(versionSatisfies('3.12.5', '~=3.11'), true);
+  assert.equal(versionSatisfies('3.10.9', '~=3.11'), false);
+  assert.equal(versionSatisfies('4.0.0', '~=3.11'), false);
+  assert.equal(versionSatisfies('3.11.2', '~=3.11.2'), true);
+  assert.equal(versionSatisfies('3.11.9', '~=3.11.2'), true);
+  assert.equal(versionSatisfies('3.11.1', '~=3.11.2'), false);
+  assert.equal(versionSatisfies('3.12.0', '~=3.11.2'), false);
+  assert.equal(versionSatisfies('3.11.0', '~=3.11, !=3.11.0'), false);
+  assert.equal(versionSatisfies('3.11.4', '~=3.11, !=3.11.0'), true);
 });
 
 // ---------- 2. 多生态声明解析 ----------
