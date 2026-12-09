@@ -31,7 +31,7 @@ AI coding agents usually run `node`, `python` or `git` straight from `PATH`. Tha
 - **Millisecond zero-dependency `core/` engine**: MCP read-only lookups run in-process without spawning PowerShell and expose the username-redacted read-only Resource [`toolkit://map/summary`](docs/mcp.md#协议支持);
 - **One-shot project precheck**: `check` / `toolkit_project_check` resolves every tool the project declares in a single read-only pass and reports, per tool, the requirement, the actual version, the absolute path and why it failed — plus which failures a targeted `update` could fix;
 - **Cross-platform diagnostics**: `scan` now records `STUB`, `PATH_ORDER`, `SHADOWED`, `MISSING`, `UNDECLARED` and `PATH_DIRT` warnings in `censusSummary.warnings` on Windows, macOS and Linux, surfaced (redacted) through `doctor -Bundle` and the read-only Resource;
-- **Full cross-platform onboarding & CLI**: `bin/toolkit-map.mjs` and `mcp/server.mjs` support `setup`, `quickstart`, `status`, `find`, `doctor`, `scan`, `update` and `add` across Windows / macOS / Linux ([platform notes](docs/platform-notes.md#跨平台内核与-cli));
+- **Full cross-platform onboarding & CLI**: `bin/toolkit-map.mjs` and `mcp/server.mjs` support `setup`, `quickstart`, `status`, `find`, `check`, `doctor`, `scan`, `update` and `add` across Windows / macOS / Linux ([platform notes](docs/platform-notes.md#跨平台内核与-cli));
 - **Host runtime isolation**: [the shared classification catalog](scripts/tools.json) classifies private runtimes bundled with Codex, Claude Code, Antigravity, VS Code / Cursor and JetBrains as `ide-host` so they never shadow system or manager installs;
 - **Explicit maintenance & compact lookups**: map maintenance (`scan` / `update` / `add`) is separate; `setup` pre-authorizes the agent by default to run a targeted `update <tool>` when `find` returns a maintenance suggestion, and there is no pre-authorization until `setup` has been run; `scan` / `add` / `install` still require user confirmation; `toolkit_find` / `find --compact` trims long candidate lists on demand. When no copy satisfies the requirement it returns `version_mismatch` instead of silently falling back; when a declaration cannot be interpreted it returns `requirement_unsupported`. See the [reference](docs/reference.md#和其他工具的区别) for the comparison and a sample result.
 
@@ -103,7 +103,7 @@ Existing installs: [upgrade steps](docs/agent-integration.md#升级与刷新规�
 
 ## Docs
 
-[Reference](docs/reference.md) · [Contract](docs/contract.md) · [MCP access](docs/mcp.md) · [2-minute demo](docs/demo.md) · [Agent integration](docs/agent-integration.md) · [Platform notes](docs/platform-notes.md) · [Storage](docs/storage.md) · [Troubleshooting](docs/troubleshooting.md) · [Uninstall](docs/uninstall.md) · [Development and contributing](docs/development.md) · [Security](docs/security-policy.md) · [Changelog](CHANGELOG.md)
+[Reference](docs/reference.md) · [Contract](docs/contract.md) · [MCP access](docs/mcp.md) · [2-minute demo](docs/demo.md) · [Agent integration](docs/agent-integration.md) · [Platform notes](docs/platform-notes.md) · [v2.5.0 release notes](docs/releases/v2.5.0.md) · [Storage](docs/storage.md) · [Troubleshooting](docs/troubleshooting.md) · [Uninstall](docs/uninstall.md) · [Development and contributing](docs/development.md) · [Security](docs/security-policy.md) · [Changelog](CHANGELOG.md)
 
 ## FAQ
 

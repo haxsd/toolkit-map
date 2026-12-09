@@ -31,7 +31,7 @@ toolkit-map 在调用前回答三件事：
 - **毫秒级零依赖 `core/` 内核**：MCP 只读查询直连内存快路径（免起 PowerShell），并暴露经用户名脱敏的只读 Resource [`toolkit://map/summary`](docs/mcp.md#协议支持)；
 - **一次预检整个项目**：`check` / `toolkit_project_check` 一次读出项目声明的全部工具，逐项报告要求版本、实际版本、绝对路径与失败原因，并给出可直接执行的维护建议（只读，不降级、不安装）；
 - **跨平台诊断告警**：`scan` 在 Windows / macOS / Linux 上都会把 `STUB`、`PATH_ORDER`、`SHADOWED`、`MISSING`、`UNDECLARED`、`PATH_DIRT` 写入 `censusSummary.warnings`，经 `doctor -Bundle` 与只读 Resource 脱敏透出；
-- **跨平台完整接入与 CLI**：`bin/toolkit-map.mjs` 与 `mcp/server.mjs` 共同支持 Windows / macOS / Linux 上的 `setup`、`quickstart`、`status`、`find`、`doctor`、`scan`、`update`、`add`（[跨平台说明](docs/platform-notes.md#跨平台内核与-cli)）；
+- **跨平台完整接入与 CLI**：`bin/toolkit-map.mjs` 与 `mcp/server.mjs` 共同支持 Windows / macOS / Linux 上的 `setup`、`quickstart`、`status`、`find`、`check`、`doctor`、`scan`、`update`、`add`（[跨平台说明](docs/platform-notes.md#跨平台内核与-cli)）；
 - **宿主运行时隔离**：[统一分类规则表](scripts/tools.json) 自动将 Codex、Claude Code、Antigravity、VS Code / Cursor / JetBrains 自带运行时标为 `ide-host`，默认不压过系统环境；
 - **显式维护边界与轻量查询**：地图维护（`scan` / `update` / `add`）是单独动作；`setup` 默认预授权 agent 在 `find` 返回维护建议时自动执行定向 `update <tool>`，未执行 `setup` 时不预授权；`scan` / `add` / `install` 仍需用户确认；`toolkit_find` / `find --compact` 支持按需精简过多候选。没有满足要求的副本时返回 `version_mismatch`，不降级；声明无法解释时返回 `requirement_unsupported`。与其他工具的区别和返回示例见[参考手册](docs/reference.md#和其他工具的区别)。
 
