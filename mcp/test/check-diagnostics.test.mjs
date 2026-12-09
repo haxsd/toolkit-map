@@ -72,6 +72,11 @@ function envFor(dir, extra = {}) {
     APPDATA: path.join(dir, 'AppData'),
     USERNAME: 'toolkit-test',
     USER: 'toolkit-test',
+    // 隔离全局配置：macOS/Linux 上 getDeclarations 会读 $XDG_CONFIG_HOME/mise/config.toml，
+    // 不指定的话会落到运行器真实的 ~/.config，测试就受宿主环境影响。
+    XDG_CONFIG_HOME: path.join(dir, '.config'),
+    MISE_DATA_DIR: path.join(dir, 'mise-data'),
+    MISE_CONFIG_DIR: path.join(dir, 'mise-config'),
     ...extra
   };
 }
@@ -242,16 +247,19 @@ test('diagnostics: runScan 把告警写进 censusSummary，doctor bundle 与 sum
   const dir = tempDir(t);
   const project = path.join(dir, 'project');
   mkdirSync(project, { recursive: true });
-  writeFileSync(path.join(project, 'mise.toml'), '[tools]\nruby = ">=3.0"\n');
+  // 用不存在的合成工具名：真实工具名（ruby/node/...）在 macOS 上会撞到 Homebrew
+  // （core/discovery.mjs 固定扫 /opt/homebrew 与 /usr/local），runScan 会正确发现它而不报 MISSING。
+  const ABSENT = 'toolkit-absent-demo';
+  writeFileSync(path.join(project, 'mise.toml'), `[tools]\n${ABSENT} = ">=9.0"\n`);
   const mapFile = path.join(dir, 'map.json');
   const env = envFor(dir);
 
-  const scanned = await runScan({ project, mapFile, toolNames: ['ruby'], skipScan: true }, { env, platform: process.platform });
+  const scanned = await runScan({ project, mapFile, toolNames: [ABSENT] }, { env, platform: process.platform });
   assert.equal(scanned.action, 'scan');
   const map = JSON.parse(readFileSync(mapFile, 'utf8').replace(/^\uFEFF/, ''));
   const warnings = map.censusSummary.warnings;
   assert.ok(Array.isArray(warnings));
-  assert.ok(warnings.some((warning) => warning.kind === 'MISSING' && warning.tool === 'ruby'), JSON.stringify(warnings));
+  assert.ok(warnings.some((warning) => warning.kind === 'MISSING' && warning.tool === ABSENT), JSON.stringify(warnings));
 
   const doctor = runDoctor({ mapFile, project, bundle: true }, { env, platform: process.platform });
   const bundleWarnings = doctor.bundle.map.warnings;
