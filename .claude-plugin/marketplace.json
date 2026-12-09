@@ -9,7 +9,7 @@
     {
       "name": "toolkit-map",
       "source": ".",
-      "description": "Windows 本机工具发现与版本选择：技能说明 + MCP 查询与维护工具。"
+      "description": "跨平台本机工具发现与版本选择：SKILL 说明 + MCP 查询（含 toolkit://map/summary 资源）与维护工具。"
     }
   ]
 }

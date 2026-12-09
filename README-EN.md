@@ -2,12 +2,13 @@
 
 # toolkit-map
 
-**Let AI coding agents look up tools before they run them: find the copies installed on this machine, pick the version the project requires, and get a verified absolute path.**
+**Let AI coding agents look up tools before they run them: discover local copies across platforms, match 17 declaration formats, isolate IDE/agent private runtimes, and return a verified absolute path.**
 
 [![CI](https://github.com/haxsd/toolkit-map/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/haxsd/toolkit-map/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/haxsd/toolkit-map)](https://github.com/haxsd/toolkit-map/releases/latest)
 [![MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
-[![Windows](https://img.shields.io/badge/Windows-PowerShell%205.1%20%2F%207-blue)](docs/platform-notes.md)
+[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-blue)](docs/platform-notes.md)
+[![Runtime](https://img.shields.io/badge/Runtime-Node.js%2018%2B%20%7C%20PowerShell%205.1%2F7-informational)](docs/mcp.md)
 
 English · [简体中文](README.md) · [Quick start](#quick-start) · [Reference](docs/reference.md) · [Agent integration](docs/agent-integration.md) · [Changelog](CHANGELOG.md)
 
@@ -25,7 +26,12 @@ AI coding agents usually run `node`, `python` or `git` straight from `PATH`. Tha
 2. **Which verified copies exist locally?** It scans `PATH`, tool warehouses, version managers (mise / nvm / fnm / uv / pyenv / rustup / SDKMAN / Homebrew / scoop) and manually registered paths.
 3. **Which absolute path should be used now?** It returns `path`, `version`, `verification` and `requirement`.
 
-**Lookups are strictly read-only — no installs, no PATH changes, no version guessing.** Map maintenance (`scan` / `update` / `add`) is a separate action; `setup` pre-authorizes the agent by default to run a targeted `update <tool>` when `find` returns a maintenance suggestion, and there is no pre-authorization until `setup` has been run; `scan` / `add` / `install` still require user confirmation. When no copy satisfies the requirement it returns `version_mismatch` instead of silently falling back; when a declaration cannot be interpreted it returns `requirement_unsupported`. See the [reference](docs/reference.md#和其他工具的区别) for the comparison and a sample result.
+**Lookups are strictly read-only — no installs, no PATH changes, no version guessing.**
+
+- **Millisecond zero-dependency `core/` engine**: MCP read-only lookups run in-process without spawning PowerShell and expose the username-redacted read-only Resource [`toolkit://map/summary`](docs/mcp.md#协议支持);
+- **Cross-platform map & CLI**: `bin/toolkit-map.mjs` and `mcp/server.mjs` support Windows / macOS / Linux ([platform notes](docs/platform-notes.md#跨平台内核与-cli));
+- **Host runtime isolation**: [the shared classification catalog](scripts/tools.json) classifies private runtimes bundled with Codex, Claude Code, Antigravity, VS Code / Cursor and JetBrains as `ide-host` so they never shadow system or manager installs;
+- **Explicit maintenance boundary**: map maintenance (`scan` / `update` / `add`) is separate; `setup` pre-authorizes the agent by default to run a targeted `update <tool>` when `find` returns a maintenance suggestion, and there is no pre-authorization until `setup` has been run; `scan` / `add` / `install` still require user confirmation. When no copy satisfies the requirement it returns `version_mismatch` instead of silently falling back; when a declaration cannot be interpreted it returns `requirement_unsupported`. See the [reference](docs/reference.md#和其他工具的区别) for the comparison and a sample result.
 
 ## Quick start
 
@@ -97,6 +103,6 @@ Existing installs: [upgrade steps](docs/agent-integration.md#升级与刷新规�
 
 ## Contributing and license
 
-Issues and PRs are welcome. Start with the [development and contributing guide](docs/development.md); for bugs and feature requests use the [issue templates](https://github.com/haxsd/toolkit-map/issues/new/choose) and include reproduction steps plus the output of `doctor -Bundle -Json` (redact usernames in paths before pasting).
+Issues and PRs are welcome. Start with the [development and contributing guide](docs/development.md); for bugs and feature requests use the [issue templates](https://github.com/haxsd/toolkit-map/issues/new/choose) and include reproduction steps plus the output of `doctor -Bundle -Json` (automatically redacted by default, though double-checking paths before pasting is still recommended).
 
 Source, protocol, generic examples and recipes are [MIT](LICENSE) licensed.

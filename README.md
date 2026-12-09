@@ -2,12 +2,13 @@
 
 # toolkit-map
 
-**让 AI 编程助手先查工具、再动手：发现本机已装副本，按项目要求选对版本，只返回可验证的绝对路径。**
+**让 AI 编程助手先查工具、再动手：跨平台发现本机已装副本，按 17 种项目声明选对版本，隔离宿主私有运行时，只返回可验证的绝对路径。**
 
 [![CI](https://github.com/haxsd/toolkit-map/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/haxsd/toolkit-map/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/haxsd/toolkit-map)](https://github.com/haxsd/toolkit-map/releases/latest)
 [![MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
-[![Windows](https://img.shields.io/badge/Windows-PowerShell%205.1%20%2F%207-blue)](docs/platform-notes.md)
+[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-blue)](docs/platform-notes.md)
+[![Runtime](https://img.shields.io/badge/Runtime-Node.js%2018%2B%20%7C%20PowerShell%205.1%2F7-informational)](docs/mcp.md)
 
 简体中文 · [English](README-EN.md) · [快速开始](#快速开始) · [参考手册](docs/reference.md) · [agent 接入](docs/agent-integration.md) · [更新记录](CHANGELOG.md)
 
@@ -25,7 +26,12 @@ toolkit-map 在调用前回答三件事：
 2. **本机有哪些已验证的副本？** 扫描 PATH、统一仓库、各类版本管理器（mise / nvm / fnm / uv / pyenv / rustup / SDKMAN / Homebrew / scoop）与手工登记的位置；
 3. **这次该用哪个绝对路径？** 返回 `path`、`version`、`verification` 和 `requirement`。
 
-**查询严格只读，不安装、不改 PATH、不猜版本。** 地图维护（`scan` / `update` / `add`）是单独动作；`setup` 默认预授权 agent 在 `find` 返回维护建议时自动执行定向 `update <tool>`，未执行 `setup` 时不预授权；`scan` / `add` / `install` 仍需用户确认。没有满足要求的副本时返回 `version_mismatch`，不降级；声明无法解释时返回 `requirement_unsupported`，交给版本管理器或人处理。与其他工具的区别和返回示例见[参考手册](docs/reference.md#和其他工具的区别)。
+**查询严格只读，不安装、不改 PATH、不猜版本。**
+
+- **毫秒级零依赖 `core/` 内核**：MCP 只读查询直连内存快路径（免起 PowerShell），并暴露经用户名脱敏的只读 Resource [`toolkit://map/summary`](docs/mcp.md#协议支持)；
+- **跨平台完整地图 CLI**：`bin/toolkit-map.mjs` 与 `mcp/server.mjs` 共同支持 Windows / macOS / Linux（[跨平台说明](docs/platform-notes.md#跨平台内核与-cli)）；
+- **宿主运行时隔离**：[统一分类规则表](scripts/tools.json) 自动将 Codex、Claude Code、Antigravity、VS Code / Cursor / JetBrains 自带运行时标为 `ide-host`，默认不压过系统环境；
+- **显式维护边界**：地图维护（`scan` / `update` / `add`）是单独动作；`setup` 默认预授权 agent 在 `find` 返回维护建议时自动执行定向 `update <tool>`，未执行 `setup` 时不预授权；`scan` / `add` / `install` 仍需用户确认。没有满足要求的副本时返回 `version_mismatch`，不降级；声明无法解释时返回 `requirement_unsupported`。与其他工具的区别和返回示例见[参考手册](docs/reference.md#和其他工具的区别)。
 
 ## 快速开始
 
@@ -97,6 +103,6 @@ toolkit find git -Project $project              # 只读查询
 
 ## 贡献与许可
 
-欢迎 Issue 和 PR：先看[开发与贡献](docs/development.md)，Bug 与功能建议请用 [Issue 模板](https://github.com/haxsd/toolkit-map/issues/new/choose)，尽量附上复现步骤与 `doctor -Bundle -Json` 输出（粘贴前隐去路径中的用户名）。
+欢迎 Issue 和 PR：先看[开发与贡献](docs/development.md)，Bug 与功能建议请用 [Issue 模板](https://github.com/haxsd/toolkit-map/issues/new/choose)，尽量附上复现步骤与 `doctor -Bundle -Json` 输出（默认已自动脱敏用户名与用户目录，贴出前仍建议核对一次）。
 
 源码、协议、通用示例与配方使用 [MIT](LICENSE) 许可。

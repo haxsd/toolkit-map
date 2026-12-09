@@ -5,11 +5,11 @@ description: "AI agent 的本机工具发现与选择层：调用工具前查询
 
 # toolkit-map
 
-先根据本 SKILL.md 的实际位置定位 `scripts/map.ps1`，使用它的绝对路径。**不要把 `./scripts/map.ps1` 当成用户当前项目下的文件**。
+先根据本 SKILL.md 的实际位置定位 `scripts/map.ps1`（Windows）或 `bin/toolkit-map.mjs`（跨平台），使用它的绝对路径。**不要把 `./scripts/map.ps1` 当成用户当前项目下的文件**。
 
 安装技能不会自动写入前端的全局规则。希望在各项目持续遵守本流程时，将简短调用规则接入前端支持的全局指令；仅单个项目使用时可运行 `setup -Project <目录>`。接入位置、可复制模板和生效验收见 [agent 接入指南](docs/agent-integration.md)。
 
-客户端支持 MCP 时，优先配置 `mcp/server.mjs`：它提供 `toolkit_find` / `toolkit_status` / `toolkit_doctor` 三个只读查询工具，以及 `toolkit_scan` / `toolkit_update` / `toolkit_add` 三个维护工具，直接调用同一份 `map.ps1 -Json`，不依赖模型记住规则文件。维护工具默认只预览；`find.maintenance.autoAllowed` 为 true 时，`toolkit_update` 可传 `confirm:true` 直接执行（策略已授权），然后重试 `find`；`toolkit_scan` / `toolkit_add` 仍需用户明确确认。配置与验收见 [MCP 接入](docs/mcp.md)；规则文件仍可作为回退，两者可以同时启用。
+客户端支持 MCP 时，优先配置 `mcp/server.mjs`：它提供 `toolkit_find` / `toolkit_status` / `toolkit_doctor` 三个只读查询工具、只读资源 `toolkit://map/summary`，以及 `toolkit_scan` / `toolkit_update` / `toolkit_add` 三个维护工具（只读与非 Windows 写动作走零依赖 `core/` 内核，Windows 写动作默认走 `map.ps1 -Json`），不依赖模型记住规则文件。维护工具默认只预览；`find.maintenance.autoAllowed` 为 true 时，`toolkit_update` 可传 `confirm:true` 直接执行（策略已授权），然后重试 `find`；`toolkit_scan` / `toolkit_add` 仍需用户明确确认。配置与验收见 [MCP 接入](docs/mcp.md)；规则文件仍可作为回退，两者可以同时启用。
 
 `find` 只读：不执行新候选、不写地图；只读发现的新候选保持未验证。结果里的 `maintenance` 会说明地图是否过期、有没有待验证候选、建议动作和 `autoAllowed`。`setup` 默认预授权定向 `update`；未执行 `setup` 不预授权，`-NoAutoUpdate` 可关闭；`scan` / `add` / `install` 仍确认。团队共享仓库不要提交含本机绝对路径的规则块或 MCP 配置。
 
@@ -60,7 +60,7 @@ portable 工具落在 `~/toolchains/<工具>/<版本>/`；`-Via winget` 由包�
 
 ## 支持范围
 
-完整地图动作仅限 Windows PowerShell 5.1/7；Unix 目前只有 census.sh 扫描内核。复杂 mise 配置交给管理器，不猜测其含义。
+Windows / macOS / Linux 均已支持通过 `bin/toolkit-map.mjs` 与 `mcp/server.mjs` 执行完整的只读查询（`status` / `find` / `doctor` / `toolkit://map/summary`）及地图维护（`scan` / `update` / `add`）；`setup`、`install` 与 `quickstart` 入口及 `census.ps1` 仍对应 Windows PowerShell 5.1/7，Unix 扫描内核另有 `census.sh`。复杂 mise 配置交给管理器，不猜测其含义。
 
 向用户报告时区分：项目要求什么、机器发现哪些副本、当前命令解析到谁。发现范围和验证状态都必须保留。
 
