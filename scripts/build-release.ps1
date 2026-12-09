@@ -28,7 +28,7 @@ try {
     if ($LASTEXITCODE -ne 0 -or -not [IO.File]::Exists($sourceZip)) { throw 'git archive 失败' }
     Expand-Archive -LiteralPath $sourceZip -DestinationPath $extract -Force
 
-    foreach ($relative in @('.github', 'tests', 'mcp\test', '.gitignore', '.gitattributes', 'docs\plans')) {
+    foreach ($relative in @('.github', 'tests', 'mcp\test', '.gitignore', '.gitattributes', 'docs\plans', 'docs\assets')) {
         $target = Join-Path $extract $relative
         if (Test-Path -LiteralPath $target) { Remove-Item -LiteralPath $target -Recurse -Force }
     }
@@ -37,7 +37,7 @@ try {
     if ($stagedVersion -ne $version) { throw "打包内容 VERSION（$stagedVersion）与当前 VERSION（$version）不一致" }
 
     $required = @(
-        'README.md', 'README-EN.md', 'SKILL.md', 'AGENTS.md', 'LICENSE', 'VERSION',
+        'README.md', 'README-EN.md', 'SKILL.md', 'AGENTS.md', 'LICENSE', 'VERSION', 'package.json',
         'scripts\map.ps1', 'scripts\map-core.ps1', 'scripts\toolkit-common.ps1',
         'scripts\census.ps1', 'scripts\census-data.tsv', 'scripts\census-text.tsv', 'scripts\tools.json', 'scripts\quickstart.ps1',
         # server.mjs 直接或间接导入这四个模块；缺一个 MCP 服务器就起不来。
@@ -45,6 +45,7 @@ try {
         # core/ 是 MCP 的零依赖只读内核（跨平台快路径）；bin/ 是同一内核的 CLI 入口。
         'core\version.mjs', 'core\classifier.mjs', 'core\declarations.mjs', 'core\storage.mjs',
         'core\discovery.mjs', 'core\readonly.mjs', 'core\prober.mjs', 'core\write.mjs', 'core\quickstart.mjs',
+        'core\diagnostics.mjs',
         'bin\toolkit-map.mjs',
         'schemas\result-v2.schema.json', 'schemas\map-v2.schema.json',
         'docs\contract.md', 'docs\mcp.md',

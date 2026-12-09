@@ -104,7 +104,7 @@ test('stdio server serves initialize, tools/list and ping without stdout noise',
   const ping = await client.waitFor((message) => message.id === 3);
 
   assert.equal(initialize.result.protocolVersion, '2025-06-18');
-  assert.equal(list.result.tools.length, 6);
+  assert.equal(list.result.tools.length, 7);
   assert.equal(ping.result.resultType, undefined);
 
   const exitCode = await client.close();

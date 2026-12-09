@@ -13,6 +13,7 @@ export const INSTRUCTIONS = [
   'When toolkit_find returns maintenance.required or maintenance.recommended, inspect maintenance.actions.',
   'If an action has autoAllowed:true (setup pre-authorizes targeted update by default), run toolkit_update',
   'with confirm:true and retry toolkit_find once. Do not auto-run scan, add or install.',
+  'toolkit_project_check is the project-level precheck: call it once at the start of work to learn every tool the project declares, whether each one resolves, and what is missing or mismatched. It is read-only and never installs or falls back.',
   'toolkit_scan, toolkit_update and toolkit_add are maintenance tools. They update the map',
   'file configured by the server and may update its generated Markdown summary; they never install',
   'tools and never change PATH. A user-edited summary is preserved, with a warning. They return a',
@@ -180,6 +181,29 @@ export const TOOLS = [
           type: 'boolean',
           default: false,
           description: 'When true, include a redacted diagnostic bundle suitable for issue reports.'
+        }
+      },
+      additionalProperties: false
+    },
+    outputSchema: RESULT_SCHEMA,
+    annotations: READ_ONLY_ANNOTATIONS
+  },
+  {
+    name: 'toolkit_project_check',
+    title: 'Precheck every tool a project declares',
+    description: [
+      'Read-only project precheck: reads every declaration file for the project, then reports, for each declared tool,',
+      'whether a verified copy satisfying the requirement is available, plus a summary and the maintenance actions',
+      'worth considering. Use it once when starting work instead of calling toolkit_find tool by tool. It never',
+      'installs anything, never changes PATH, and never falls back to a version that does not satisfy the project.'
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project: PROJECT_PROPERTY,
+        compact: {
+          type: 'boolean',
+          description: 'When true, omit per-tool hints and PATH defaults to reduce response size.'
         }
       },
       additionalProperties: false

@@ -3,10 +3,11 @@
 MCP 适配器把 toolkit-map 暴露成查询工具，客户端直接调用，不再只依赖模型“记得先读规则文件”。查询工具严格只读；维护动作由显式维护工具执行，见[维护工具](#维护工具)。
 
 - `toolkit_find`：按项目声明查工具的绝对路径、版本、验证状态；不执行新候选、不写地图，只读发现的新候选保持未验证；可选 `compact:true` 压缩过多候选条目以节省上下文；返回 `maintenance`（地图年龄、待验证候选、建议动作、`autoAllowed`）；
+- `toolkit_project_check`：项目预检——一次读出项目声明的全部工具，逐项回答“要求多少、实际多少、绝对路径是什么、为什么不行”，返回 `summary` / `items` / `maintenance`；只读，不降级、不安装；可选 `compact:true` 省去逐项 `hint` 与 `pathDefault`；
 - `toolkit_status`：地图是否存在、多旧、PATH 是否变化；
 - `toolkit_doctor`：宿主、地图、新鲜度与项目规则接入检查。
 
-服务器是 `mcp/server.mjs`，零 npm 依赖，只通过 stdio 与客户端通信。它基于零依赖 `core/` 内核支持 Windows / macOS / Linux：只读查询（`toolkit_find` / `toolkit_status` / `toolkit_doctor`）与 `toolkit://map/summary` 资源默认走 `core/` 原生快路径（免起 PowerShell）；非 Windows 平台上的维护写动作也自动走 `core/`，Windows 上写动作默认调用 `scripts/map.ps1 -Json`（可用 `TOOLKIT_MAP_BACKEND=auto|core|powershell` 控制）。
+服务器是 `mcp/server.mjs`，零 npm 依赖，只通过 stdio 与客户端通信。它基于零依赖 `core/` 内核支持 Windows / macOS / Linux：只读查询（`toolkit_find` / `toolkit_project_check` / `toolkit_status` / `toolkit_doctor`）与 `toolkit://map/summary` 资源默认走 `core/` 原生快路径（免起 PowerShell）；非 Windows 平台上的维护写动作也自动走 `core/`，Windows 上写动作默认调用 `scripts/map.ps1 -Json`（可用 `TOOLKIT_MAP_BACKEND=auto|core|powershell` 控制）。`toolkit_project_check` 对应的 `check` 动作只存在于 `core/` 内核（`map.ps1` 没有这个子命令）。
 
 ## 前提
 
@@ -80,7 +81,7 @@ quickstart 打印或写入的配置会把 `TOOLKIT_MAP_FILE` 固定为本次 `se
 }
 ```
 
-重启 Cursor，在 MCP 设置里确认 `toolkit-map` 已连接，并能看到 `toolkit_find`、`toolkit_status`、`toolkit_doctor` 三个查询工具，以及 `toolkit_scan`、`toolkit_update`、`toolkit_add` 三个维护工具（旧版适配器可能只提供查询工具）。
+重启 Cursor，在 MCP 设置里确认 `toolkit-map` 已连接，并能看到 `toolkit_find`、`toolkit_status`、`toolkit_doctor`、`toolkit_project_check` 四个查询工具，以及 `toolkit_scan`、`toolkit_update`、`toolkit_add` 三个维护工具（旧版适配器可能只提供部分查询工具）。
 
 ### Claude Code
 
@@ -146,6 +147,7 @@ args = ["D:\\toolkit-map\\mcp\\server.mjs"]
 | `toolkit_find` | `tool`（必填）、`project`、`version` | 查项目需要的副本并校验新鲜度；`version` 覆盖项目声明；只读，不执行新候选、不写地图；新候选需显式维护验证 |
 | `toolkit_status` | 无 | 返回地图是否存在、多旧、PATH 是否变化与失效候选数；不修改地图 |
 | `toolkit_doctor` | `project`、`rulesFile`、`bundle` | 只读检查接入文件与地图状态；`bundle:true` 返回脱敏（无用户名）诊断包 |
+| `toolkit_project_check` | `project`、`compact` | 项目预检：一次读出项目声明的全部工具，返回 `summary`（`total`/`ok`/`failed`/`mismatch`/`missing`/`unsupported`）、逐工具 `items` 与 `maintenance`；全部满足为 `ok`，否则 `attention_required`；只读，不执行候选、不写地图 |
 
 常用后端与路径环境变量：
 

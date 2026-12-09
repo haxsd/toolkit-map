@@ -25,7 +25,7 @@ const SHORT_FLAGS = new Map([
   ['h', 'help'],
   ['v', 'version']
 ]);
-const ACTIONS = ['status', 'find', 'doctor', 'scan', 'update', 'add', 'setup', 'quickstart', 'help'];
+const ACTIONS = ['status', 'find', 'doctor', 'check', 'scan', 'update', 'add', 'setup', 'quickstart', 'help'];
 
 // -PascalCase / -camelCase → kebab-case。
 function normalizeFlag(name) {
@@ -176,6 +176,19 @@ function formatHuman(res) {
       lines.push(`   ${picked} ${candidate.version || '?'} [${flags.join(', ')}] ${candidate.path}`);
     }
   }
+  if (res.action === 'check') {
+    const summary = res.summary ?? {};
+    lines.push(`  项目：${summary.total ?? 0} 个声明工具，通过 ${summary.ok ?? 0}，未通过 ${summary.failed ?? 0}`);
+    if (summary.mismatch) lines.push(`  版本不符：${summary.mismatch}`);
+    if (summary.missing) lines.push(`  找不到副本：${summary.missing}`);
+    if (summary.unsupported) lines.push(`  无法判定：${summary.unsupported}`);
+    for (const item of Array.isArray(res.items) ? res.items : []) {
+      const icon = item.ok ? '✓' : '✗';
+      const wanted = item.requirement?.version ? ` 要求 ${item.requirement.version}` : '';
+      const actual = item.ok ? ` → ${item.version || '?'} ${item.path}` : ` — ${item.status}`;
+      lines.push(`    ${icon} ${item.tool || '（声明）'}${wanted}${actual}`);
+    }
+  }
   if (res.action === 'quickstart' && res.mcp?.enabled) {
     lines.push(`  MCP 客户端：${res.mcp.client}${res.mcp.write ? '（写入）' : '（仅预览）'}`);
     if (res.mcp.node?.path) lines.push(`  MCP Node：${res.mcp.node.path}（${res.mcp.node.version}）`);
@@ -200,6 +213,7 @@ const HELP_TEXT = [
   '  toolkit-map status     [--json]',
   '  toolkit-map find       <工具> [--project <目录>] [--version <要求>] [--compact] [--json]',
   '  toolkit-map doctor     [--project <目录>] [--rules-file <路径>] [--bundle] [--json]',
+  '  toolkit-map check      [--project <目录>] [--compact] [--json]',
   '  toolkit-map scan       [--throttle <n>] [--json]',
   '  toolkit-map update     [工具] [--json]',
   '  toolkit-map add        <工具> --path <绝对路径> [--note <备注>] [--prefer] [--json]',

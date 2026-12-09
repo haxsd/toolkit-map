@@ -30,6 +30,7 @@ const ACTION_BY_TOOL = {
   toolkit_find: 'find',
   toolkit_status: 'status',
   toolkit_doctor: 'doctor',
+  toolkit_project_check: 'check',
   toolkit_scan: 'scan',
   toolkit_update: 'update',
   toolkit_add: 'add'
@@ -159,7 +160,7 @@ function validateArguments(tool, rawArguments, allowUnc) {
   }
 
   for (const field of ['project', 'rulesFile']) {
-    if ((tool.name === 'toolkit_find' || tool.name === 'toolkit_doctor')
+    if ((tool.name === 'toolkit_find' || tool.name === 'toolkit_doctor' || tool.name === 'toolkit_project_check')
         && args[field] !== undefined) {
       validateAbsolutePath(args[field], field, allowUnc);
     }
@@ -330,6 +331,12 @@ export function createProtocolHandler({
       // 只在显式 true 时带上，保持既有 mock 断言的 deepEqual 兼容。
       if (args.bundle === true) options.bundle = true;
       return run('doctor', options);
+    }
+    if (name === 'toolkit_project_check') {
+      const options = { project: projectFrom(args) };
+      // 只在显式 true 时带上，保持既有 mock 断言的 deepEqual 兼容。
+      if (args.compact === true) options.compact = true;
+      return run('check', options);
     }
     if (name === 'toolkit_scan') {
       if (args.confirm !== true) return maintenancePreview('scan', args);

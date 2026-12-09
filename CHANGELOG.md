@@ -1,5 +1,14 @@
 # 更新记录
 
+## v2.5.0 — 项目预检 `check`、跨平台诊断告警、21 种声明与 npm 分发
+
+- **项目预检一次到位（`check` / `toolkit_project_check`）**：新增只读动作 `check`，一次读盘把项目声明的每个工具跑一遍，返回 `summary`（`total` / `ok` / `failed` / `mismatch` / `missing` / `unsupported`）、逐工具 `items`（要求、实际版本、绝对路径、`verification`、失败原因）与 `maintenance`（是否需维护、哪些工具可走定向 `update`）。全部满足返回 `status: ok`，否则 `attention_required`；不降级、不安装、不改 PATH。MCP 新增 `toolkit_project_check`（第 7 个工具），CLI 新增 `toolkit-map check`，`--compact` 可省去逐项 `hint` 与 `pathDefault`。
+- **跨平台诊断告警引擎（`core/diagnostics.mjs`）**：`scan` 在 macOS / Linux / core 后端上也能写入 `censusSummary.warnings`，覆盖 `STUB`（命令解析到 Store 别名或已登记副本不可执行）、`PATH_ORDER`（PATH 先赢的版本不满足项目声明）、`SHADOWED`（多份可用副本中部分不在 PATH 上）、`MISSING`（声明要求但地图里没有任何满足的可用副本）、`UNDECLARED`（只有 `package.json` 的 `engines` 提到 node）、`PATH_DIRT`（重复/带引号的 PATH 条目）。纯只读、零 spawn，经 `doctor -Bundle` 与 `toolkit://map/summary` 脱敏透出。
+- **声明格式 17 → 21**：新增 `.ruby-version`（剥离 rbenv 的 `ruby-` 前缀，`jruby-` 等保留由版本判定报不支持）、`.bun-version`、`.terraform-version` 与 `composer.json`（取 `require.php`）；`package.json` 额外读取 `engines.{npm,pnpm,yarn,bun}` 与 Corepack 的 `packageManager`（去 `+sha512` 完整性哈希，覆盖同名 `engines` 项）。PowerShell 与 `core/` 双端逐行等价。
+- **npm 分发与发布包瘦身**：新增根 `package.json`（`toolkit-map` / `toolkit-map-mcp` 两个 `bin`，`engines.node >= 18`，显式 `files` 清单），可用 `npx github:haxsd/toolkit-map#v2.5.0` / `npm i -g github:haxsd/toolkit-map#v2.5.0` 从 GitHub 安装（暂未发布到 npmjs）；运行时 ZIP 改为排除 `docs/assets/`，体积从约 1.5 MB 回到 400 KB 量级，并在发布包测试里加了 < 600 KB 断言。
+- **测试与门禁**：新增 `mcp/test/check-diagnostics.test.mjs`（6 类告警正反例、`scan → censusSummary → doctor bundle / summary resource` 脱敏链路、`check` 全场景与 CLI 端到端）；`tests/version-contract.ps1` 与 `mcp/test/core-parity.test.mjs` 补 21 种声明的双端对拍；CI 补 `core/quickstart.mjs`、`core/diagnostics.mjs` 语法检查与新测试文件。
+- 地图与 JSON 结果仍使用 schema v2，30 项状态枚举未变。
+
 ## v2.4.0 — 跨平台接入闭环、PEP 440 `~=`、`compact` 精简模式与架构图重构
 
 - **跨平台 `setup` 与 `quickstart` 接入闭环**：

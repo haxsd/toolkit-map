@@ -101,6 +101,7 @@ test('tools/list keeps the read-only tools and adds maintenance tools in both er
     'toolkit_find',
     'toolkit_status',
     'toolkit_doctor',
+    'toolkit_project_check',
     'toolkit_scan',
     'toolkit_update',
     'toolkit_add'
@@ -383,6 +384,66 @@ test('toolkit_doctor falls back to the default project when project is omitted',
 
   assert.equal(calls[0].options.project, 'D:\\default-project');
   assert.equal(calls[0].options.rulesFile, '');
+});
+
+test('toolkit_project_check forwards project and compact only when explicitly true', async () => {
+  const { handler, calls } = createHarness({
+    schemaVersion: 2,
+    action: 'check',
+    ok: true,
+    status: 'ok',
+    summary: { total: 0, ok: 0, failed: 0, mismatch: 0, missing: 0, unsupported: 0 },
+    items: []
+  });
+
+  // 省略 project：回退到默认项目，且不凭空塞 compact 键（保持 deepEqual 兼容）。
+  const plain = await handler.handle(legacyRequest(1, 'tools/call', {
+    name: 'toolkit_project_check',
+    arguments: {}
+  }));
+  assert.equal(plain.error, undefined);
+  assert.equal(calls[0].action, 'check');
+  assert.deepEqual(calls[0].options, { project: 'D:\\default-project' });
+
+  const compact = await handler.handle(legacyRequest(2, 'tools/call', {
+    name: 'toolkit_project_check',
+    arguments: { project: 'C:\\work\\app', compact: true }
+  }));
+  assert.equal(compact.error, undefined);
+  assert.deepEqual(calls[1].options, { project: 'C:\\work\\app', compact: true });
+
+  // compact:false 同样不下发：约定是"只在显式 true 时携带"。
+  await handler.handle(legacyRequest(3, 'tools/call', {
+    name: 'toolkit_project_check',
+    arguments: { project: 'C:\\work\\app', compact: false }
+  }));
+  assert.deepEqual(calls[2].options, { project: 'C:\\work\\app' });
+
+  const notBoolean = await handler.handle(legacyRequest(4, 'tools/call', {
+    name: 'toolkit_project_check',
+    arguments: { compact: 'yes' }
+  }));
+  assert.equal(notBoolean.error.code, -32602);
+  assert.equal(calls.length, 3, '被拒的请求不应启动 map 动作');
+});
+
+test('toolkit_project_check requires a local absolute project path', async () => {
+  const { handler, calls } = createHarness();
+  for (const bad of ['work\\app', 'app', '\\\\server\\share\\app', 'C:app']) {
+    const response = await handler.handle(legacyRequest(1, 'tools/call', {
+      name: 'toolkit_project_check',
+      arguments: { project: bad }
+    }));
+    assert.equal(response.error?.code, -32602, bad);
+  }
+  assert.equal(calls.length, 0);
+
+  const ok = await handler.handle(legacyRequest(2, 'tools/call', {
+    name: 'toolkit_project_check',
+    arguments: { project: 'C:\\work\\app' }
+  }));
+  assert.equal(ok.error, undefined);
+  assert.equal(calls[0].action, 'check');
 });
 
 test('unknown methods return -32601 and notifications get no response', async () => {

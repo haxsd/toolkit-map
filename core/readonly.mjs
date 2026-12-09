@@ -605,6 +605,247 @@ export function runDoctor(options = {}, context = {}) {
   }
 }
 
+// ---------- check ----------
+
+// 一次性项目预检：把所有项目声明的工具在一次只读过程里跑一遍，
+// 回答 agent 真正关心的问题——
+//   "这个项目要求的那些工具，现在都就位了吗？"
+//
+// 约束与 find 完全一致：只读、零 spawn（除非调用方允许只读发现）、
+// 不降级、不安装。区别只是它把所有工具聚在一个结果里，
+// 且用 summary 给出可直接汇报的统计。
+//
+// 状态字面量只能用 statuses.json 里已有的值：
+//   · 全部就位 → status=ok, ok=true
+//   · 任一项不满足 → status=attention_required, ok=false
+//
+// 输出形状与 find 保持一致，item 字段名沿用 find 的决策字段。
+
+function projectDeclarations(declarations) {
+  if (!Array.isArray(declarations)) return [];
+  return declarations.filter((item) => item && item.scope === 'project');
+}
+
+// 项目声明 → 工具名 → { version, source, scope }。项目声明优先，先出现的胜出
+// （与 getDeclaredVersions / getRequirement 同口径）。
+function collectProjectRequirements(projectDecl) {
+  const requirements = new Map();
+  const unsupported = new Map();
+  const wildcardFiles = [];
+  for (const declaration of projectDecl) {
+    for (const name of Array.isArray(declaration.unsupported) ? declaration.unsupported : []) {
+      if (name && name !== '*') unsupported.set(name, { source: declaration.path });
+    }
+    // 整个文件都看不懂时（unsupported 含 *），里的工具名必须暴露出来，
+    // 否则 check 会把"声明看不懂"当成"没有声明"。
+    if (Array.isArray(declaration.unsupported) && declaration.unsupported.includes('*')) {
+      wildcardFiles.push(String(declaration.path ?? ''));
+    }
+    for (const [key, value] of Object.entries(declaration.tools ?? {})) {
+      const name = canonicalToolName(key);
+      if (!requirements.has(name)) requirements.set(name, { version: String(value), source: String(declaration.path ?? ''), scope: declaration.scope });
+    }
+  }
+  return { requirements, unsupported, wildcardFiles };
+}
+
+// 一个工具在项目上下文下的判定。复用 find 的 liveView / 候选合并 / 选择策略，
+// 但候选来自已加载的地图，不重复读盘。
+function evaluateCheckItem(name, requirement, options, context, map, pathDirs) {
+  const { env, platform } = context;
+  const allowIdeHost = Boolean(options.allowIdeHost);
+  const entry = getCanonicalMapEntry(map, name, name, platform);
+  const existing = entry?.candidates ?? [];
+  const candidates = setUniqueCandidateIds(existing.map((candidate) => liveView(candidate, env, platform, pathDirs)), platform);
+  const declared = requirement.version ? { [name]: requirement.version } : {};
+  const preferredPath = String(entry?.preferredPath ?? '');
+  const pathDefault = findPathCommand(name, env, platform);
+
+  let selected = selectFindCandidate(name, candidates, declared, preferredPath, pathDefault, env, platform, allowIdeHost);
+  let allCandidates = candidates;
+  if (!selected && !options.skipScan) {
+    // 与 find 一致：只读发现只读文件元数据，新候选未经 update 一律不标记 verified。
+    const found = discoverToolCandidatePaths(name, env, platform).map((file) => buildNoProbeCandidate(file, env, platform));
+    if (pathDefault && !found.some((candidate) => normalizePath(candidate.path, platform) === normalizePath(pathDefault, platform))) {
+      found.push(buildNoProbeCandidate(pathDefault, env, platform));
+    }
+    const seen = new Set();
+    const combined = [];
+    for (const candidate of [...allCandidates, ...found]) {
+      const key = normalizePath(candidate.path, platform);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      combined.push(candidate);
+    }
+    allCandidates = setUniqueCandidateIds(combined, platform);
+    if (!selected) selected = selectFindCandidate(name, allCandidates, declared, preferredPath, pathDefault, env, platform, allowIdeHost);
+  }
+
+  const chosen = allCandidates.find((candidate) => candidate.id === selected) ?? null;
+  const verified = allCandidates.filter((candidate) => candidate.verification === 'verified' && !candidate.isShim);
+  const status = chosen
+    ? 'ok'
+    : requirement.version && verified.length ? 'version_mismatch' : allCandidates.length || pathDefault ? 'no_usable_candidate' : 'not_found';
+
+  const item = {
+    tool: name,
+    ok: status === 'ok',
+    status,
+    found: Boolean(chosen),
+    requirement: { version: requirement.version, source: requirement.source, scope: requirement.scope },
+    path: chosen?.path ?? '',
+    version: chosen?.version ?? '',
+    source: chosen?.source ?? '',
+    verification: chosen?.verification ?? '',
+    reason: chosen
+      ? preferredPath && preferredPath === chosen.path ? 'user_preference' : requirement.version ? 'requirement_match' : pathDefault && normalizePath(pathDefault, platform) === normalizePath(chosen.path, platform) ? 'machine_default' : 'available_candidate'
+      : ''
+  };
+  if (!options.compact) item.pathDefault = pathDefault;
+  if (status !== 'ok') {
+    item.maintenanceRequired = true;
+    item.maintenanceAutoAllowed = Boolean(requirement.autoAllowed);
+    const candidatesSeen = allCandidates.length ? `当前有 ${allCandidates.length} 份副本，但没有满足要求的已验证副本。` : '地图里没有这个工具的候选。';
+    if (!options.compact) {
+      item.hint = status === 'version_mismatch'
+        ? '没有满足要求的已验证副本；不会降级。确认后可使用 update、scan 或 add 验证已有副本。'
+        : `没有符合条件的已验证候选；${candidatesSeen}确认后可使用 update、scan 或 add 验证已有副本。`;
+    }
+  }
+  return item;
+}
+
+export function runCheck(options = {}, context = {}) {
+  const ctx = normalizeContext(context);
+  const { env, platform } = ctx;
+  try {
+    const mapPath = getMapPath(options, env, platform);
+    // 项目校验先行：项目不存在时报 invalid_project，而不是把它当成"没有声明"。
+    let projectPath = '';
+    if (options.project) {
+      projectPath = isWindowsPlatform(platform) ? path.win32.resolve(String(options.project)) : path.posix.resolve(String(options.project));
+      if (!existsSync(projectPath) || !statSync(projectPath).isDirectory()) {
+        throw new CoreError('invalid_project', `项目目录不存在：${projectPath}`);
+      }
+    }
+    const map = readMap(mapPath);
+    if (!map) throw new CoreError('map_missing', '还没有地图，请明确授权后执行 scan。');
+
+    const declarations = projectDeclarations(getDeclarations(projectPath || undefined, env, platform));
+    const { requirements, unsupported, wildcardFiles } = collectProjectRequirements(declarations);
+    const policy = getMaintenancePolicy(map);
+    const age = getMapAgeHours(map.scannedAt);
+    const stale = age === null || age > Number(policy.maxMapAgeHours);
+    const pathDirs = getNormalizedPathDirs(env, platform);
+
+    const names = [...new Set([...requirements.keys(), ...unsupported.keys()])].sort();
+    // 整个声明文件都读不懂时没有可信工具名：先放一条整体项，其余具名工具照常评估。
+    const items = [];
+    for (const file of wildcardFiles) {
+      const wildcardRequirement = { version: '', source: file, scope: 'project' };
+      items.push({
+        tool: '',
+        ok: false,
+        status: 'requirement_unsupported',
+        found: false,
+        requirement: wildcardRequirement,
+        path: '',
+        version: '',
+        source: '',
+        verification: '',
+        reason: '',
+        maintenanceRequired: false,
+        maintenanceAutoAllowed: false,
+        ...(options.compact ? {} : { pathDefault: '', hint: `声明语法尚不支持：${file}；请用显式版本或通过管理器执行。` })
+      });
+    }
+    for (const name of names) {
+      const requirement = requirements.get(name) ?? { version: '', source: unsupported.get(name)?.source ?? '', scope: 'project' };
+      if (unsupported.has(name) && !requirements.has(name)) {
+        const detail = unsupported.get(name);
+        items.push({
+          tool: name,
+          ok: false,
+          status: 'requirement_unsupported',
+          found: false,
+          requirement: { version: '', source: detail.source, scope: 'project' },
+          path: '',
+          version: '',
+          source: '',
+          verification: '',
+          reason: '',
+          maintenanceRequired: false,
+          maintenanceAutoAllowed: false,
+          ...(options.compact ? {} : { pathDefault: '', hint: `声明语法尚不支持：${detail.source}；请用显式版本或通过管理器执行。` })
+        });
+        continue;
+      }
+      if (!isRequirementSupported(requirement.version)) {
+        items.push({
+          tool: name,
+          ok: false,
+          status: 'requirement_unsupported',
+          found: false,
+          requirement,
+          path: '',
+          version: '',
+          source: '',
+          verification: '',
+          reason: '',
+          maintenanceRequired: false,
+          maintenanceAutoAllowed: false,
+          ...(options.compact ? {} : { pathDefault: '', hint: `无法判定版本要求：${requirement.version}（${requirement.source}）；请用支持的 -Version 或通过管理器执行。` })
+        });
+        continue;
+      }
+      const item = evaluateCheckItem(name, requirement, options, ctx, map, pathDirs);
+      // 定向 update 的授权来自维护策略；这里只描述，不执行。
+      if (item.status !== 'ok') item.maintenanceAutoAllowed = Boolean(policy.autoUpdate);
+      items.push(item);
+    }
+
+    const summary = { total: items.length, ok: 0, failed: 0, mismatch: 0, missing: 0, unsupported: 0 };
+    const autoUpdateTools = [];
+    for (const item of items) {
+      if (item.ok) summary.ok += 1;
+      if (item.status === 'version_mismatch') summary.mismatch += 1;
+      else if (item.status === 'not_found' || item.status === 'no_usable_candidate') summary.missing += 1;
+      else if (item.status === 'requirement_unsupported') summary.unsupported += 1;
+      if (!item.ok && item.maintenanceAutoAllowed) autoUpdateTools.push(item.tool);
+    }
+    summary.failed = summary.total - summary.ok;
+
+    const allOk = summary.failed === 0;
+    const maintenance = {
+      required: !allOk,
+      recommended: !allOk || stale,
+      autoAllowed: autoUpdateTools.length > 0,
+      autoUpdateTools,
+      stale,
+      ageHours: round1(age)
+    };
+
+    const fields = {
+      project: projectPath,
+      mapFile: mapPath,
+      declarations: declarations.map((item) => ({ path: item.path, tools: item.tools ?? {}, unsupported: item.unsupported ?? [] })),
+      summary,
+      items,
+      maintenance
+    };
+    if (allOk) {
+      fields.hint = summary.total
+        ? `项目声明的 ${summary.total} 个工具都能满足要求；用返回的绝对路径调用，勿依赖 PATH。`
+        : '本项目没有工具读得到的版本声明；需要查工具时直接用 find。';
+      return result('check', 'ok', fields);
+    }
+    fields.hint = '有工具不满足项目声明：不会降级、不会自行安装。确认后可执行 update / scan，或由用户安装缺失版本后再查。';
+    return result('check', 'attention_required', fields, false);
+  } catch (error) {
+    return failResult('check', error);
+  }
+}
+
 // ---------- summary resource ----------
 
 // MCP Resource `toolkit://map/summary` 的数据源：纯只读、零 spawn、不含用户名。
@@ -723,7 +964,7 @@ export function runRedactedSummary(options = {}, context = {}) {
 
 // ---------- dispatcher ----------
 
-export const READ_ONLY_ACTIONS = ['status', 'find', 'doctor'];
+export const READ_ONLY_ACTIONS = ['status', 'find', 'doctor', 'check'];
 
 function normalizeContext(context = {}) {
   return {
@@ -740,6 +981,7 @@ export function runReadOnlyAction(action, options = {}, context = {}) {
   }
   if (name === 'status') return runStatus(options, context);
   if (name === 'find') return runFind(options, context);
+  if (name === 'check') return runCheck(options, context);
   return runDoctor(options, context);
 }
 

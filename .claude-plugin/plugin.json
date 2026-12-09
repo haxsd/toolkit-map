@@ -1,8 +1,8 @@
 {
   "name": "toolkit-map",
   "displayName": "toolkit-map",
-  "version": "2.4.0",
-  "description": "跨平台本机工具发现与版本选择（Windows / macOS / Linux）：按 17 种项目声明返回已验证绝对路径，隔离宿主私有运行时。查询严格只读，不安装、不改 PATH。",
+  "version": "2.5.0",
+  "description": "跨平台本机工具发现与版本选择（Windows / macOS / Linux）：按 21 种项目声明返回已验证绝对路径，隔离宿主私有运行时。查询严格只读，不安装、不改 PATH。",
   "author": {
     "name": "haxsd",
     "url": "https://github.com/haxsd"
@@ -10,12 +10,25 @@
   "homepage": "https://github.com/haxsd/toolkit-map",
   "repository": "https://github.com/haxsd/toolkit-map",
   "license": "MIT",
-  "keywords": ["toolchain", "version", "windows", "mcp", "powershell"],
-  "skills": ["."],
+  "keywords": [
+    "toolchain",
+    "version",
+    "windows",
+    "macos",
+    "linux",
+    "mcp",
+    "powershell",
+    "ai-agent"
+  ],
+  "skills": [
+    "."
+  ],
   "mcpServers": {
     "toolkit-map": {
       "command": "node",
-      "args": ["${CLAUDE_PLUGIN_ROOT}/mcp/server.mjs"]
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/mcp/server.mjs"
+      ]
     }
   }
 }

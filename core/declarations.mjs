@@ -21,10 +21,14 @@ export const PROJECT_FILES = [
   '.node-version',
   '.python-version',
   '.java-version',
+  '.ruby-version',
+  '.bun-version',
+  '.terraform-version',
   '.sdkmanrc',
   'rust-toolchain.toml',
   'rust-toolchain',
   'package.json',
+  'composer.json',
   'pyproject.toml',
   'go.mod',
   'global.json'
@@ -84,18 +88,55 @@ function recordPair(tools, unsupported, rawKey, rawValue) {
   unsupported.push(key);
 }
 
+const PACKAGE_MANAGERS = ['npm', 'pnpm', 'yarn', 'bun'];
+
 function readPackageJson(tools, unsupported, text) {
-  // package.json 是 Node 专属声明源：文档损坏或 engines 取值不合法不能当成"没有约束"，
+  // package.json 是 Node 生态的声明源：文档损坏或 engines 取值不合法不能当成"没有约束"，
   // 但也不能阻塞 git 之类的无关工具查询。
   let pkg;
   try { pkg = JSON.parse(text); } catch { pkg = null; }
   if (!pkg || typeof pkg !== 'object' || Array.isArray(pkg)) { unsupported.push('node'); return; }
-  if (!Object.prototype.hasOwnProperty.call(pkg, 'engines')) return;
-  const engines = pkg.engines;
-  if (!engines || typeof engines !== 'object' || Array.isArray(engines)) { unsupported.push('node'); return; }
-  if (!Object.prototype.hasOwnProperty.call(engines, 'node')) return;
-  if (typeof engines.node === 'string' && engines.node.trim()) tools.node = engines.node;
-  else unsupported.push('node');
+
+  if (Object.prototype.hasOwnProperty.call(pkg, 'engines')) {
+    const engines = pkg.engines;
+    if (!engines || typeof engines !== 'object' || Array.isArray(engines)) unsupported.push('node');
+    else {
+      if (Object.prototype.hasOwnProperty.call(engines, 'node')) {
+        if (typeof engines.node === 'string' && engines.node.trim()) tools.node = engines.node;
+        else unsupported.push('node');
+      }
+      for (const manager of PACKAGE_MANAGERS) {
+        if (!Object.prototype.hasOwnProperty.call(engines, manager)) continue;
+        const value = engines[manager];
+        if (typeof value === 'string' && value.trim()) tools[manager] = value;
+        else unsupported.push(manager);
+      }
+    }
+  }
+
+  // packageManager 是 Corepack 的规范写法（pnpm@9.1.0+sha512...），比 engines 里的同名校验更明确。
+  if (Object.prototype.hasOwnProperty.call(pkg, 'packageManager')) {
+    const raw = typeof pkg.packageManager === 'string' ? pkg.packageManager.trim() : '';
+    const match = raw ? /^(npm|pnpm|yarn|bun)@([^\s+]+)(?:\+[^\s]+)?$/i.exec(raw) : null;
+    if (match) tools[match[1].toLowerCase()] = match[2];
+    else if (raw) {
+      const namePart = raw.split('@')[0].toLowerCase();
+      if (PACKAGE_MANAGERS.includes(namePart)) unsupported.push(namePart);
+    }
+  }
+}
+
+function readComposerJson(tools, unsupported, text) {
+  // composer.json 只取 require.php：那是 PHP 运行时约束，其它包版本与工具链无关。
+  let doc;
+  try { doc = JSON.parse(text); } catch { doc = null; }
+  if (!doc || typeof doc !== 'object' || Array.isArray(doc)) { unsupported.push('php'); return; }
+  if (!Object.prototype.hasOwnProperty.call(doc, 'require')) return;
+  const requires = doc.require;
+  if (!requires || typeof requires !== 'object' || Array.isArray(requires)) { unsupported.push('php'); return; }
+  if (!Object.prototype.hasOwnProperty.call(requires, 'php')) return;
+  if (typeof requires.php === 'string' && requires.php.trim()) tools.php = requires.php;
+  else unsupported.push('php');
 }
 
 function readGlobalJson(tools, unsupported, text) {
@@ -243,7 +284,16 @@ function readTomlLike(tools, unsupported, text, base) {
   if (continuation) unsupported.push('*');
 }
 
-const SINGLE_LINE_FILES = new Set(['.nvmrc', '.node-version', '.python-version', '.java-version']);
+// 单行声明文件 → 工具名。rbenv 之外的命名前缀不在这里改写，交给版本判定报不支持。
+const SINGLE_LINE_FILES = new Map([
+  ['.nvmrc', 'node'],
+  ['.node-version', 'node'],
+  ['.python-version', 'python'],
+  ['.java-version', 'java'],
+  ['.ruby-version', 'ruby'],
+  ['.bun-version', 'bun'],
+  ['.terraform-version', 'terraform']
+]);
 
 export function readDeclaredTools(file) {
   const tools = {};
@@ -253,15 +303,17 @@ export function readDeclaredTools(file) {
   try { text = readText(file); } catch { return { tools, unsupported: ['*'] }; }
 
   if (base === 'package.json') readPackageJson(tools, unsupported, text);
+  else if (base === 'composer.json') readComposerJson(tools, unsupported, text);
   else if (SINGLE_LINE_FILES.has(base)) {
     // 空文件不是"声明了空版本"，而是没有任何约束；写进工具表会让 find 拿到空要求。
-    const name = base === '.python-version' ? 'python' : base === '.java-version' ? 'java' : 'node';
+    const name = SINGLE_LINE_FILES.get(base);
     const lines = splitLines(text)
       .map((line) => line.trim())
       .filter((line) => line && !line.startsWith('#'));
     // pyenv 允许 .python-version 写多行，逐行是"尝试顺序"（OR 语义）。
     if (base === '.python-version' && lines.length > 1) tools[name] = lines.join(' || ');
-    else if (lines.length) tools[name] = lines[0];
+    // rbenv 接受 ruby-3.3.0 这种前缀；jruby- 等其它前缀保留，交给版本判定报不支持。
+    else if (lines.length) tools[name] = base === '.ruby-version' ? lines[0].replace(/^ruby-/i, '') : lines[0];
   } else if (base === 'global.json') readGlobalJson(tools, unsupported, text);
   else if (base === 'go.mod') readGoMod(tools, text);
   else if (base === 'rust-toolchain.toml' || base === 'rust-toolchain') readRustToolchain(tools, unsupported, text, base);

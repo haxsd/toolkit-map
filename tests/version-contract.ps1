@@ -393,6 +393,58 @@ try {
     $localFirst = if ($localDeclarations.Count -gt 0) { $localDeclarations[0] } else { $null }
     Check '声明顺序：mise.local.toml 应排在 mise.toml 之前' ($localFirst -and "$($localFirst.path)".EndsWith('mise.local.toml')) "首条声明：$($localFirst.path)"
     Check "mise.local.toml 的 node 版本应生效，实际 '$($localFirst.tools.node)'" ($localFirst.tools.node -eq '22.0.0')
+    $rubyFile = Join-Path $declarationFixture '.ruby-version'
+    [IO.File]::WriteAllText($rubyFile, "ruby-3.3.0`n")
+    $rubyData = Read-ToolkitDeclaredTools $rubyFile
+    Check "rbenv 的 ruby- 前缀应被剥离，实际 '$($rubyData.tools.ruby)'" ($rubyData.tools.ruby -eq '3.3.0')
+    [IO.File]::WriteAllText($rubyFile, "jruby-9.4.5.0`n")
+    $jrubyData = Read-ToolkitDeclaredTools $rubyFile
+    Check "非 ruby- 前缀应保留，交给版本判定报不支持，实际 '$($jrubyData.tools.ruby)'" ($jrubyData.tools.ruby -eq 'jruby-9.4.5.0')
+
+    $bunFile = Join-Path $declarationFixture '.bun-version'
+    [IO.File]::WriteAllText($bunFile, "1.1.30`n")
+    $bunData = Read-ToolkitDeclaredTools $bunFile
+    Check ".bun-version 应成为 bun 约束，实际 '$($bunData.tools.bun)'" ($bunData.tools.bun -eq '1.1.30')
+
+    $tfFile = Join-Path $declarationFixture '.terraform-version'
+    [IO.File]::WriteAllText($tfFile, "1.7.5`n")
+    $tfData = Read-ToolkitDeclaredTools $tfFile
+    Check ".terraform-version 应成为 terraform 约束，实际 '$($tfData.tools.terraform)'" ($tfData.tools.terraform -eq '1.7.5')
+
+    # composer.json 只取 require.php：那是 PHP 运行时约束，其它包版本与工具链无关。
+    $composerFile = Join-Path $declarationFixture 'composer.json'
+    [IO.File]::WriteAllText($composerFile, '{"require":{"php":"^8.2","monolog/monolog":"^3.0"}}')
+    $composerData = Read-ToolkitDeclaredTools $composerFile
+    Check "composer.json 的 require.php 应成为 php 约束，实际 '$($composerData.tools.php)'" ($composerData.tools.php -eq '^8.2')
+    [IO.File]::WriteAllText($composerFile, '{"require":{"monolog/monolog":"^3.0"}}')
+    $composerNoPhp = Read-ToolkitDeclaredTools $composerFile
+    Check 'composer.json 缺少 require.php 不应报 unsupported' ($composerNoPhp.tools.Count -eq 0 -and $composerNoPhp.unsupported.Count -eq 0)
+    [IO.File]::WriteAllText($composerFile, '{ broken json')
+    Check 'composer.json 损坏应报 php 无法判定' ((Read-ToolkitDeclaredTools $composerFile).unsupported -contains 'php')
+
+    # package.json：engines 里除 node 外的包管理器，以及 Corepack 的 packageManager。
+    $pkgFile = Join-Path $declarationFixture 'package.json'
+    [IO.File]::WriteAllText($pkgFile, '{"engines":{"node":">=18","npm":"10","pnpm":"9"}}')
+    $pkgData = Read-ToolkitDeclaredTools $pkgFile
+    Check "engines.npm 应成为 npm 约束，实际 '$($pkgData.tools.npm)'" ($pkgData.tools.npm -eq '10')
+    Check "engines.pnpm 应成为 pnpm 约束，实际 '$($pkgData.tools.pnpm)'" ($pkgData.tools.pnpm -eq '9')
+    Check "engines.node 语义不变，实际 '$($pkgData.tools.node)'" ($pkgData.tools.node -eq '>=18')
+
+    [IO.File]::WriteAllText($pkgFile, '{"packageManager":"yarn@4.1.0+sha512.abc123"}')
+    $yarnData = Read-ToolkitDeclaredTools $pkgFile
+    Check "packageManager 的 +sha512 哈希应被去掉，实际 '$($yarnData.tools.yarn)'" ($yarnData.tools.yarn -eq '4.1.0')
+
+    [IO.File]::WriteAllText($pkgFile, '{"engines":{"npm":"10"},"packageManager":"pnpm@9.1.0"}')
+    $overrideData = Read-ToolkitDeclaredTools $pkgFile
+    Check "packageManager 应覆盖同名的 engines 项，实际 '$($overrideData.tools.pnpm)'" ($overrideData.tools.pnpm -eq '9.1.0')
+
+    [IO.File]::WriteAllText($pkgFile, '{"packageManager":"npm@"}')
+    Check '畸形 packageManager 应报对应包管理器无法判定' ((Read-ToolkitDeclaredTools $pkgFile).unsupported -contains 'npm')
+
+    # 认不出的 packageManager 名不该阻塞 node / git 查询。
+    [IO.File]::WriteAllText($pkgFile, '{"packageManager":"other@1.0.0"}')
+    $otherPm = Read-ToolkitDeclaredTools $pkgFile
+    Check '认不出的 packageManager 名不应报 unsupported' ($otherPm.unsupported.Count -eq 0 -and $otherPm.tools.Count -eq 0)
 } finally {
     if ([IO.Directory]::Exists($declarationFixture)) { [IO.Directory]::Delete($declarationFixture, $true) }
 }

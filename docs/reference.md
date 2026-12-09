@@ -141,7 +141,7 @@ agent 只在 `autoAllowed:true` 时自动执行对应动作（默认只有定向
 
 ## 声明与选择
 
-优先级：`-Version` > 最近项目声明 > 父目录声明 > 全局声明。同一目录按优先级依次读取 17 种多生态声明：`mise.local.toml`、`.mise.local.toml`、`mise.toml`、`.mise.toml`、`.mise\config.toml`、`.tool-versions`、`.nvmrc`、`.node-version`、`.python-version`、`.java-version`、`.sdkmanrc`、`rust-toolchain.toml`、`rust-toolchain`、`package.json`（`engines.node`）、`pyproject.toml`（`requires-python`）、`go.mod`、`global.json`，最后回退到全局 `MISE_CONFIG_FILE` / `MISE_CONFIG_DIR` / `~/.config/mise/config.toml` / `%APPDATA%/mise/config.toml` / `~/.tool-versions`。
+优先级：`-Version` > 最近项目声明 > 父目录声明 > 全局声明。同一目录按优先级依次读取 21 种多生态声明：`mise.local.toml`、`.mise.local.toml`、`mise.toml`、`.mise.toml`、`.mise\config.toml`、`.tool-versions`、`.nvmrc`、`.node-version`、`.python-version`、`.java-version`、`.ruby-version`、`.bun-version`、`.terraform-version`、`.sdkmanrc`、`rust-toolchain.toml`、`rust-toolchain`、`package.json`（`engines.node`/`npm`/`pnpm`/`yarn`/`bun` 与 `packageManager`）、`composer.json`（`require.php`）、`pyproject.toml`（`requires-python`）、`go.mod`、`global.json`，最后回退到全局 `MISE_CONFIG_FILE` / `MISE_CONFIG_DIR` / `~/.config/mise/config.toml` / `%APPDATA%/mise/config.toml` / `~/.tool-versions`。
 
 支持数值前缀（22、3.12）、完整版本、`||` 与 `;` 备选、数值通配符、`^`、`~`、PEP 440 `~=`（至少两段，如 `~=3.11` 与 `~=3.11.2`；单段 `~=3` 拒绝）和组合比较（`>=20 <23`）。逗号含义取决于内容：一旦任一侧带比较符、`^`、`~` 或 `~=`（如 `>=18,<22`、`~=3.11,!=3.11.0`）即按 AND 处理；两侧均为纯版本号（如 `20,22`）时仍按 OR 处理。latest/stable/system/any/* 表示不限制已验证版本，不会联网解析最新版本；LTS 别名等无法确定的要求会失败。带发行版前缀的 Java 要求必须能从候选路径或版本证实发行版。
 

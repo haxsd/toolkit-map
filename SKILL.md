@@ -9,13 +9,15 @@ description: "AI agent 的本机工具发现与选择层：调用工具前查询
 
 安装技能不会自动写入前端的全局规则。希望在各项目持续遵守本流程时，将简短调用规则接入前端支持的全局指令；仅单个项目使用时可运行 `setup -Project <目录>`。接入位置、可复制模板和生效验收见 [agent 接入指南](docs/agent-integration.md)。
 
-客户端支持 MCP 时，优先配置 `mcp/server.mjs`：它提供 `toolkit_find` / `toolkit_status` / `toolkit_doctor` 三个只读查询工具、只读资源 `toolkit://map/summary`，以及 `toolkit_scan` / `toolkit_update` / `toolkit_add` 三个维护工具（只读与非 Windows 写动作走零依赖 `core/` 内核，Windows 写动作默认走 `map.ps1 -Json`），不依赖模型记住规则文件。维护工具默认只预览；`find.maintenance.autoAllowed` 为 true 时，`toolkit_update` 可传 `confirm:true` 直接执行（策略已授权），然后重试 `find`；`toolkit_scan` / `toolkit_add` 仍需用户明确确认。配置与验收见 [MCP 接入](docs/mcp.md)；规则文件仍可作为回退，两者可以同时启用。
+客户端支持 MCP 时，优先配置 `mcp/server.mjs`：它提供 `toolkit_find` / `toolkit_project_check` / `toolkit_status` / `toolkit_doctor` 四个只读查询工具、只读资源 `toolkit://map/summary`，以及 `toolkit_scan` / `toolkit_update` / `toolkit_add` 三个维护工具（只读与非 Windows 写动作走零依赖 `core/` 内核，Windows 写动作默认走 `map.ps1 -Json`），不依赖模型记住规则文件。维护工具默认只预览；`find.maintenance.autoAllowed` 为 true 时，`toolkit_update` 可传 `confirm:true` 直接执行（策略已授权），然后重试 `find`；`toolkit_scan` / `toolkit_add` 仍需用户明确确认。配置与验收见 [MCP 接入](docs/mcp.md)；规则文件仍可作为回退，两者可以同时启用。
 
 `find` 只读：不执行新候选、不写地图；只读发现的新候选保持未验证。结果里的 `maintenance` 会说明地图是否过期、有没有待验证候选、建议动作和 `autoAllowed`。`setup` 默认预授权定向 `update`；未执行 `setup` 不预授权，`-NoAutoUpdate` 可关闭；`scan` / `add` / `install` 仍确认。团队共享仓库不要提交含本机绝对路径的规则块或 MCP 配置。
 
 **有 MCP 工具时，不要再用 shell 执行 `map.ps1` 做同样的查询**；直接用 MCP 工具。只有 MCP 不可用时，才按下面的脚本流程回退。这样既少一层参数拼接，也避免每次查询都经过宿主终端。
 
 ## 调用流程
+
+0. 项目有多个声明工具时，先执行一次 `<地图脚本绝对路径> check -Project <当前项目目录> -Json`（MCP：`toolkit_project_check`）。它只读、不执行候选，一次告诉你哪些工具就位、哪些缺版本、哪些找不到；`ok:true` 才能开工。
 
 Windows 策略禁止直接执行脚本时，用当前 PowerShell 宿主以 `-NoProfile -ExecutionPolicy Bypass -File <地图脚本绝对路径> <动作与参数>` 单次调用；不修改全局执行策略，遵循组织组策略。
 
@@ -43,6 +45,7 @@ portable 工具落在 `~/toolchains/<工具>/<版本>/`；`-Via winget` 由包�
 |---|---|
 | `setup -Project <目录> [-WhatIf] [-AutoUpdate|-NoAutoUpdate]` | 首次建图并接入项目 AGENTS.md；写入维护策略（默认预授权定向 update）；已有文件先备份；`-RulesFile` 可指定文件 |
 | `doctor -Project <目录>` | 只读验证地图、宿主与接入文件；不证明模型行为 |
+| `check [-Project <目录>] [--compact]` | 只读项目预检：一次读出项目声明的全部工具，返回 `summary` / `items` / `maintenance`；全部满足为 `ok`，否则 `attention_required`；不降级、不安装 |
 | `scan` | 完整扫描，保留手工副本、备注和偏好 |
 | `status` | 完整扫描年龄、局部更新时间和 PATH 变化 |
 | `find <工具> [-Project <目录>] [-Version <要求>]` | 只读选择；不执行新候选、不写地图；返回 `maintenance`（地图年龄、待验证候选、建议动作、`autoAllowed`）；不满足时失败，不降级 |
@@ -60,7 +63,7 @@ portable 工具落在 `~/toolchains/<工具>/<版本>/`；`-Via winget` 由包�
 
 ## 支持范围
 
-Windows / macOS / Linux 均已支持通过 `bin/toolkit-map.mjs` 与 `mcp/server.mjs` 执行完整的只读查询（`status` / `find` / `doctor` / `toolkit://map/summary`）、地图维护（`scan` / `update` / `add`）以及跨平台接入闭环（`setup` / `quickstart`）；`install` 动作与 `census.ps1` 仍对应 Windows PowerShell 5.1/7，Unix 扫描内核另有 `census.sh`。复杂 mise 配置交给管理器，不猜测其含义。
+Windows / macOS / Linux 均已支持通过 `bin/toolkit-map.mjs` 与 `mcp/server.mjs` 执行完整的只读查询（`status` / `find` / `check` / `doctor` / `toolkit://map/summary`）、地图维护（`scan` / `update` / `add`）以及跨平台接入闭环（`setup` / `quickstart`）；`install` 动作与 `census.ps1` 仍对应 Windows PowerShell 5.1/7，Unix 扫描内核另有 `census.sh`（跨平台诊断告警由 `core/diagnostics.mjs` 补上）。复杂 mise 配置交给管理器，不猜测其含义。
 
 向用户报告时区分：项目要求什么、机器发现哪些副本、当前命令解析到谁。发现范围和验证状态都必须保留。
 

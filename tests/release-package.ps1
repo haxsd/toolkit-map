@@ -36,7 +36,7 @@ if ($WorktreePreflight) {
         foreach ($dir in @('scripts', 'mcp', 'schemas', 'templates', 'docs', 'core', 'bin')) {
             Copy-Item -LiteralPath (Join-Path $repoRoot $dir) -Destination (Join-Path $stage $dir) -Recurse
         }
-        foreach ($file in @('VERSION', 'README.md', 'README-EN.md', 'SKILL.md', 'AGENTS.md', 'LICENSE')) {
+        foreach ($file in @('VERSION', 'README.md', 'README-EN.md', 'SKILL.md', 'AGENTS.md', 'LICENSE', 'package.json')) {
             Copy-Item -LiteralPath (Join-Path $repoRoot $file) -Destination (Join-Path $stage $file)
         }
         $hostExe = (Get-Process -Id $PID).Path
@@ -47,7 +47,7 @@ if ($WorktreePreflight) {
         Check '当前工作树的临时布局可运行 help' ($helpCode -eq 0 -and $help.ok -and $help.version -eq $version)
         # 构建器的必装清单漏项时 zip 仍能构建成功，所以这里静态核对清单本身。
         $buildText = [IO.File]::ReadAllText((Join-Path $repoRoot 'scripts\build-release.ps1'), [Text.Encoding]::UTF8)
-        foreach ($relative in @('mcp\lib\backend.mjs', 'core\readonly.mjs', 'core\write.mjs', 'core\quickstart.mjs', 'bin\toolkit-map.mjs')) {
+        foreach ($relative in @('mcp\lib\backend.mjs', 'core\readonly.mjs', 'core\write.mjs', 'core\quickstart.mjs', 'core\diagnostics.mjs', 'bin\toolkit-map.mjs', 'package.json')) {
             $present = [IO.File]::Exists((Join-Path $stage $relative))
             Check "当前工作树包含 $relative 且列入必装清单" ($present -and $buildText.Contains("'$relative'"))
         }
@@ -123,7 +123,9 @@ try {
         'mcp\lib\backend.mjs',
         'core\readonly.mjs',
         'core\write.mjs',
+        'core\diagnostics.mjs',
         'bin\toolkit-map.mjs',
+        'package.json',
         'templates\agent-tool-rules.md',
         'templates\cursor-toolkit-map.mdc',
         'templates\mise-config.toml'
@@ -152,6 +154,8 @@ try {
         Check '包含内置只读内核' ([IO.File]::Exists((Join-Path $coreDir 'readonly.mjs')) -and [IO.File]::Exists((Join-Path $coreDir 'classifier.mjs')))
         Check '包含内置写入内核' ([IO.File]::Exists((Join-Path $coreDir 'write.mjs')))
         Check '包含跨平台 CLI' ([IO.File]::Exists((Join-Path (Join-Path $extract 'bin') 'toolkit-map.mjs')))
+        Check '包含根 package.json' ([IO.File]::Exists((Join-Path $extract 'package.json')))
+        Check '包含跨平台诊断引擎' ([IO.File]::Exists((Join-Path $coreDir 'diagnostics.mjs')))
         Check '包含 JSON schema' ([IO.File]::Exists((Join-Path (Join-Path $extract 'schemas') 'result-v2.schema.json')))
         Check '包含契约文档' ([IO.File]::Exists((Join-Path (Join-Path $extract 'docs') 'contract.md')))
         $templates = Join-Path $extract 'templates'
@@ -193,6 +197,10 @@ try {
         Check '不包含 CI 配置' (-not (Test-Path -LiteralPath (Join-Path $extract '.github')))
         Check '不包含顶层测试' (-not (Test-Path -LiteralPath (Join-Path $extract 'tests')))
         Check '不包含内部计划' (-not (Test-Path -LiteralPath (Join-Path (Join-Path $extract 'docs') 'plans')))
+        # README 的架构图是文档图片，不该进入运行时包（v2.4.0 因此把 ZIP 撑到 1.5 MB）。
+        Check '不包含文档图片' (-not (Test-Path -LiteralPath (Join-Path (Join-Path $extract 'docs') 'assets')))
+        $zipBytes = (Get-Item -LiteralPath $zipPath).Length
+        Check "运行时包瘦身（$([Math]::Round($zipBytes / 1KB)) KB < 600 KB）" ($zipBytes -lt (600 * 1024))
     }
 } finally {
     Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue

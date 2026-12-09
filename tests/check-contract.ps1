@@ -64,6 +64,21 @@ $version = ([IO.File]::ReadAllText((Join-Path $repoRoot 'VERSION'), [Text.Encodi
 $package = [IO.File]::ReadAllText((Join-Path (Join-Path $repoRoot 'mcp') 'package.json'), [Text.Encoding]::UTF8) | ConvertFrom-Json
 Check "VERSION 已进入 2.x（当前：$version）" ($version -match '^2\.\d+\.\d+$')
 Check 'mcp/package.json 与 VERSION 一致' ($package.version -eq $version) "package：$($package.version)"
+# 根 package.json 是 npx / npm i -g 的入口：版本与两个 bin 必须指向真实文件。
+$rootPackagePath = Join-Path $repoRoot 'package.json'
+Check '根目录 package.json 存在' ([IO.File]::Exists($rootPackagePath))
+if ([IO.File]::Exists($rootPackagePath)) {
+    $rootPackage = [IO.File]::ReadAllText($rootPackagePath, [Text.Encoding]::UTF8) | ConvertFrom-Json
+    Check '根 package.json 与 VERSION 一致' ($rootPackage.version -eq $version) "package：$($rootPackage.version)"
+    foreach ($binName in @('toolkit-map', 'toolkit-map-mcp')) {
+        $relative = [string]$rootPackage.bin.$binName
+        Check "根 package.json 声明 $binName 入口" ([bool]$relative)
+        if ($relative) {
+            $target = Join-Path $repoRoot ($relative -replace '^\./', '')
+            Check "$binName 入口文件存在" ([IO.File]::Exists($target)) $relative
+        }
+    }
+}
 # Claude Code 插件清单：version 决定插件更新，必须跟 VERSION 走；MCP 入口必须用
 # ${CLAUDE_PLUGIN_ROOT} 引用仓库内的 server.mjs，不能写死本机路径。
 $pluginDir = Join-Path $repoRoot '.claude-plugin'

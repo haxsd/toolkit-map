@@ -15,7 +15,7 @@
 | scripts/quickstart.ps1 | 项目接入：执行 setup，按需查找 Node 18+；`-Mcp` 打印配置，`-WriteMcp` 写入 Cursor/Claude 项目级配置及 Codex 全局配置（`-McpClient cursor\|claude\|codex\|both\|all`，备份并安全整段替换，保留其他服务器）；`-WhatIf` 只预览 |
 | scripts/build-release.ps1 | 从 HEAD 构建运行时 ZIP（剥离测试/CI，包含 `core/`、`bin/` 与 `mcp/lib/backend.mjs`）并生成 SHA256；发布 workflow 复用同一脚本 |
 | scripts/demo.ps1 | 临时地图上的 2 分钟演示，不读写本机地图 |
-| core/ | 零依赖 Node 18+ ESM 跨平台内核（只读快路径、探测与写动作、`quickstart.mjs`、17 种声明读取、文件锁与原子写入） |
+| core/ | 零依赖 Node 18+ ESM 跨平台内核（只读快路径、探测与写动作、`quickstart.mjs`、`diagnostics.mjs`、21 种声明读取、文件锁与原子写入） |
 | bin/toolkit-map.mjs | 基于 `core/` 的跨平台命令行入口（Windows / macOS / Linux，覆盖 `status` / `find` / `doctor` / `scan` / `update` / `add` / `setup` / `quickstart`） |
 | mcp/ | 零依赖 Node 18+ MCP stdio 适配器（查询与维护工具、`toolkit://map/summary` Resource、`lib/backend.mjs` 混合后端路由）与测试 |
 | schemas/ | v1.0 契约的 JSON Schema（result v2、map v2）与状态枚举 |
@@ -54,8 +54,9 @@ census-text.tsv 与 census-data.tsv 是两个扫描内核的唯一数据来源�
 | tests/quickstart-write.ps1 | 用假 Node 与临时地图跑 `quickstart -Mcp -WriteMcp`，检查 Cursor/Claude 配置写入、已有服务器保留、备份与 `-WhatIf` 不写 |
 | tests/release-package.ps1 | 调用 `build-release.ps1` 构建临时运行时包，检查 ZIP/SHA256、必需文件、`core/` 与 `bin/toolkit-map.mjs`、VERSION 与排除项；加 `-WorktreePreflight` 可在提交前验证工作树运行时布局 |
 | tests/release-gate.ps1 | 发布前完整回归入口：MCP 全套测试与文案/数据/契约/doctor/quickstart/发布包/地图/扫描/parity 一次跑完；本地可用 `TOOLKIT_MAP_NODE` 指定 Node 18+ 绝对路径 |
-| mcp/test/core-parity.test.mjs | 双端对拍测试：版本比较、17 种声明解析、`core/` 与 `map.ps1` 决策一致性、`tools.json` v2 分类、`runRedactedSummary` 脱敏及性能基线（< 15 ms/次） |
+| mcp/test/core-parity.test.mjs | 双端对拍测试：版本比较、21 种声明解析、`core/` 与 `map.ps1` 决策一致性、`tools.json` v2 分类、`runRedactedSummary` 脱敏及性能基线（< 15 ms/次） |
 | mcp/test/core-write.test.mjs | 跨平台写内核测试：`prober.mjs` 探测与超时、`write.mjs` `scan`/`update`/`add`、文件锁与原子写、`bin/toolkit-map.mjs` CLI 与 `backend.mjs` 路由（全隔离在 `os.tmpdir()`） |
+| mcp/test/check-diagnostics.test.mjs | v2.5.0 新增：`core/diagnostics.mjs` 六类告警正反例、`scan → censusSummary → doctor bundle / summary resource` 脱敏链路、`runCheck` 全场景与 CLI `check` 端到端 |
 | mcp/test/contract.test.mjs | Windows 上用临时地图校验 `help` / `add` / `find` / `status` / `doctor` / `setup -WhatIf` 与 map.json 是否符合冻结 schema |
 
 按改动范围检查；发布前跑全套。`map-contract.ps1` 用临时地图和假工具验证；`check-text.ps1`、`parity.ps1` 的运行时检查会限制候选探测范围。**仅指定临时 `-MapFile` 并不能隔离真实扫描**：`scan-baseline.ps1` 与原生 Unix 的 `smoke.sh` 可能访问或探测本机程序，必须在获得明确授权的受控环境中运行。

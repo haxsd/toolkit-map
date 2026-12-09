@@ -28,6 +28,7 @@ import {
   statOrLstat
 } from './classifier.mjs';
 import { getDeclarations, getDeclaredVersions } from './declarations.mjs';
+import { computeScanWarnings } from './diagnostics.mjs';
 import { buildNoProbeCandidate, discoverToolCandidatePaths, getNormalizedPathDirs } from './discovery.mjs';
 import { readProductVersion, selectPreferred, setUniqueCandidateIds } from './readonly.mjs';
 import {
@@ -53,7 +54,7 @@ import {
 } from './prober.mjs';
 
 export const WRITE_ACTIONS = ['add', 'update', 'scan'];
-export const ALL_ACTIONS = ['status', 'find', 'doctor', ...WRITE_ACTIONS, 'setup'];
+export const ALL_ACTIONS = ['status', 'find', 'doctor', 'check', ...WRITE_ACTIONS, 'setup'];
 
 const DEFAULT_REPO_ROOT = path.dirname(fileURLToPath(new URL('.', import.meta.url)));
 const MAINTENANCE_FILE = 'maintenance';
@@ -502,13 +503,18 @@ export async function runScan(options = {}, context = {}) {
         settings[MAINTENANCE_FILE] = getDefaultMaintenancePolicy();
       }
       map.settings = settings;
+      let declarations = [];
+      try {
+        declarations = getDeclarations(options.project, env, platform);
+      } catch {
+        // 项目目录不存在时不阻断扫描：没有声明就只是少了 MISSING / UNDECLARED 这类告警。
+        declarations = [];
+      }
       map.censusSummary = {
-        warnings: [],
+        warnings: computeScanWarnings({ tools, declarations, env, platform }),
         counts: {
           runtimes: candidateTotal,
-          declarations: (() => {
-            try { return getDeclarations(options.project, env, platform).length; } catch { return 0; }
-          })()
+          declarations: declarations.length
         }
       };
 
@@ -720,7 +726,7 @@ export async function runAction(action, options = {}, context = {}) {
   const name = String(action ?? '').toLowerCase();
   if (name === 'setup') return runSetup(options, context);
   if (WRITE_ACTIONS.includes(name)) return runWriteAction(name, options, context);
-  if (['status', 'find', 'doctor'].includes(name)) {
+  if (['status', 'find', 'doctor', 'check'].includes(name)) {
     const { runReadOnlyAction } = await import('./readonly.mjs');
     return runReadOnlyAction(name, options, context);
   }

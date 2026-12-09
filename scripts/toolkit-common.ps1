@@ -433,26 +433,62 @@ function Read-ToolkitDeclaredTools {
     $base = [IO.Path]::GetFileName($File)
     $text = [IO.File]::ReadAllText($File)
     if ($base -eq 'package.json') {
-        # package.json is a Node-specific declaration source. A malformed
-        # document or engines value cannot safely be treated as no constraint,
-        # but it must not block unrelated tool lookups such as git.
+        # package.json is a declaration source for the Node ecosystem. A
+        # malformed document or engines value cannot safely be treated as no
+        # constraint, but it must not block unrelated tool lookups such as git.
         try { $package = $text | ConvertFrom-Json } catch { $package = $null }
         if ($null -eq $package -or $package -is [array] -or $package -isnot [pscustomobject]) {
             $unsupported.Add('node')
-        } elseif ($package.PSObject.Properties['engines']) {
-            if ($null -eq $package.engines -or $package.engines -is [array] -or $package.engines -isnot [pscustomobject]) {
-                $unsupported.Add('node')
-            } elseif ($package.engines.PSObject.Properties['node']) {
-                if ($package.engines.node -is [string] -and -not [string]::IsNullOrWhiteSpace($package.engines.node)) {
-                    $tools.node = $package.engines.node
-                } else { $unsupported.Add('node') }
+        } else {
+            if ($package.PSObject.Properties['engines']) {
+                if ($null -eq $package.engines -or $package.engines -is [array] -or $package.engines -isnot [pscustomobject]) {
+                    $unsupported.Add('node')
+                } else {
+                    if ($package.engines.PSObject.Properties['node']) {
+                        if ($package.engines.node -is [string] -and -not [string]::IsNullOrWhiteSpace($package.engines.node)) {
+                            $tools.node = $package.engines.node
+                        } else { $unsupported.Add('node') }
+                    }
+                    foreach ($manager in @('npm', 'pnpm', 'yarn', 'bun')) {
+                        if (-not $package.engines.PSObject.Properties[$manager]) { continue }
+                        $managerVersion = $package.engines.$manager
+                        if ($managerVersion -is [string] -and -not [string]::IsNullOrWhiteSpace($managerVersion)) { $tools[$manager] = $managerVersion }
+                        else { $unsupported.Add($manager) }
+                    }
+                }
+            }
+            # packageManager 是 Corepack 的规范写法（pnpm@9.1.0+sha512...），比 engines 同名项更明确。
+            if ($package.PSObject.Properties['packageManager']) {
+                $managerRaw = $package.packageManager
+                if ($managerRaw -is [string] -and $managerRaw.Trim() -match '^(npm|pnpm|yarn|bun)@([^\s+]+)(?:\+[^\s]+)?$') {
+                    $tools[$Matches[1].ToLowerInvariant()] = $Matches[2]
+                } elseif ($managerRaw -is [string] -and $managerRaw.Trim()) {
+                    $managerName = ($managerRaw.Trim() -split '@')[0].ToLowerInvariant()
+                    if ($managerName -in @('npm', 'pnpm', 'yarn', 'bun')) { $unsupported.Add($managerName) }
+                }
             }
         }
-    } elseif ($base -in @('.nvmrc', '.node-version', '.python-version', '.java-version')) {
+    } elseif ($base -eq 'composer.json') {
+        # composer.json 只取 require.php：那是 PHP 运行时约束，其它包版本与工具链无关。
+        try { $composer = $text | ConvertFrom-Json } catch { $composer = $null }
+        if ($null -eq $composer -or $composer -is [array] -or $composer -isnot [pscustomobject]) {
+            $unsupported.Add('php')
+        } elseif ($composer.PSObject.Properties['require']) {
+            if ($null -eq $composer.require -or $composer.require -is [array] -or $composer.require -isnot [pscustomobject]) {
+                $unsupported.Add('php')
+            } elseif ($composer.require.PSObject.Properties['php']) {
+                if ($composer.require.php -is [string] -and -not [string]::IsNullOrWhiteSpace($composer.require.php)) { $tools['php'] = $composer.require.php }
+                else { $unsupported.Add('php') }
+            }
+        }
+    } elseif ($base -in @('.nvmrc', '.node-version', '.python-version', '.java-version', '.ruby-version', '.bun-version', '.terraform-version')) {
         # 空文件不是"声明了空版本"，而是没有任何约束；写进工具表会让 find 拿到空要求。
         $name = switch ($base) {
             '.python-version' { 'python' }
             '.java-version' { 'java' }
+            '.ruby-version' { 'ruby' }
+            '.bun-version' { 'bun' }
+            '.terraform-version' { 'terraform' }
             default { 'node' }
         }
         $lines = @($text -split "`r?`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ -and -not $_.StartsWith('#') })
@@ -461,7 +497,8 @@ function Read-ToolkitDeclaredTools {
             # 与 mise 的数组声明一致，统一用 ' || ' 交给版本比较按 OR 处理。
             $tools[$name] = ($lines -join ' || ')
         } elseif ($lines.Count -gt 0) {
-            $tools[$name] = $lines[0]
+            # rbenv 接受 ruby-3.3.0 这种前缀；jruby- 等其它前缀保留，交给版本判定报不支持。
+            $tools[$name] = if ($base -eq '.ruby-version') { $lines[0] -replace '^ruby-', '' } else { $lines[0] }
         }
     } elseif ($base -eq 'global.json') {
         # dotnet SDK 的 global.json：只有 sdk.version 是版本约束。
@@ -616,8 +653,8 @@ function Get-ToolkitDeclarations {
     # 顺序按 mise 官方的配置文件优先级排列：local 变体覆盖普通文件，mise.* 覆盖 .tool-versions，
     # 之后才是各语言自己的传统声明，最后是 package.json 这类间接来源。
     $projectFiles = @('mise.local.toml', '.mise.local.toml', 'mise.toml', '.mise.toml', '.mise\config.toml', '.tool-versions',
-        '.nvmrc', '.node-version', '.python-version', '.java-version', '.sdkmanrc',
-        'rust-toolchain.toml', 'rust-toolchain', 'package.json', 'pyproject.toml', 'go.mod', 'global.json')
+        '.nvmrc', '.node-version', '.python-version', '.java-version', '.ruby-version', '.bun-version', '.terraform-version',
+        '.sdkmanrc', 'rust-toolchain.toml', 'rust-toolchain', 'package.json', 'composer.json', 'pyproject.toml', 'go.mod', 'global.json')
     # 声明文件存在但内容没有可用约束时不留条目；但 mise 的标准声明与"无法判定"的条目必须保留，
     # 否则 find 会把"声明看不懂"误当成"没有声明"并降级到别的副本。
     $alwaysRecord = @('mise.local.toml', '.mise.local.toml', 'mise.toml', '.mise.toml', '.mise\config.toml', '.tool-versions')

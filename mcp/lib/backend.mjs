@@ -37,8 +37,11 @@ export function createMapBackend({
     const name = String(action ?? '').toLowerCase();
     const readOnly = READ_ONLY_ACTIONS.includes(name);
     const write = WRITE_ACTIONS.includes(name);
-    const useCore = !override && mode !== 'powershell'
-      && (readOnly || (write && (mode === 'core' || !isWindowsPlatform(platform))));
+    // check 只存在于 core 内核（map.ps1 没有 check 动作）：只要没有显式指定自定义脚本，就走 core。
+    const coreOnly = name === 'check' && !override;
+    const useCore = coreOnly
+      || (!override && mode !== 'powershell'
+        && (readOnly || (write && (mode === 'core' || !isWindowsPlatform(platform)))));
 
     if (!useCore) return runPs(action, options, config);
     if (config?.signal?.aborted) {

@@ -12,7 +12,7 @@ import { validate } from './schema-validator.mjs';
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 const SERVER_INFO = { name: 'toolkit-map', title: 'toolkit-map', version: '0.4.0' };
-const READ_ONLY_TOOLS = ['toolkit_find', 'toolkit_status', 'toolkit_doctor'];
+const READ_ONLY_TOOLS = ['toolkit_find', 'toolkit_status', 'toolkit_doctor', 'toolkit_project_check'];
 const MAINTENANCE_TOOLS = ['toolkit_scan', 'toolkit_update', 'toolkit_add'];
 
 function legacyRequest(id, method, params = {}) {

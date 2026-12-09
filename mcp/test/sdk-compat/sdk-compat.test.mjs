@@ -14,7 +14,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const serverPath = path.resolve(here, '..', '..', 'server.mjs');
-const TOOL_NAMES = ['toolkit_find', 'toolkit_status', 'toolkit_doctor', 'toolkit_scan', 'toolkit_update', 'toolkit_add'];
+const TOOL_NAMES = ['toolkit_find', 'toolkit_status', 'toolkit_doctor', 'toolkit_project_check', 'toolkit_scan', 'toolkit_update', 'toolkit_add'];
 
 async function withClient(options, run) {
   // A throwaway map path: nothing in this test may read or write a real map.

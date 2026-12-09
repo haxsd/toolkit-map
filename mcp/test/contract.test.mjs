@@ -64,6 +64,19 @@ test('VERSION and mcp package stay in sync at 2.x', () => {
   assert.equal(pkg.version, version);
 });
 
+test('root package.json exposes both bin entries', () => {
+  const version = fs.readFileSync(path.join(REPO_ROOT, 'VERSION'), 'utf8').trim();
+  const rootPkg = readJson('package.json');
+  assert.equal(rootPkg.version, version);
+  assert.equal(rootPkg.type, 'module');
+  assert.deepEqual(Object.keys(rootPkg.bin).sort(), ['toolkit-map', 'toolkit-map-mcp']);
+  for (const relative of Object.values(rootPkg.bin)) {
+    assert.ok(fs.existsSync(path.join(REPO_ROOT, relative)), `${relative} must exist`);
+  }
+  // 运行时包不该把测试或文档图片带进 npm 包。
+  assert.ok(!rootPkg.files.some((entry) => entry.startsWith('tests') || entry.includes('docs/assets')));
+});
+
 test('real map outputs conform to the frozen result and map schemas', windowsOnly, (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'toolkit-map-contract-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

@@ -229,6 +229,65 @@ test('declarations: pyproject requires-python (string, dynamic, absent)', (t) =>
   assert.deepEqual(absent.unsupported, []);
 });
 
+test('declarations: ruby/bun/terraform version files and composer.json (v2.5.0)', (t) => {
+  const { dir, write } = declared(t);
+  // rbenv 接受 ruby-3.3.0；jruby- 等其它前缀原样保留，交给版本判定报不支持。
+  write('.ruby-version', 'ruby-3.3.0\n');
+  assert.equal(readDeclaredTools(path.join(dir, '.ruby-version')).tools.ruby, '3.3.0');
+  write('.ruby-version', 'jruby-9.4.5.0\n');
+  assert.equal(readDeclaredTools(path.join(dir, '.ruby-version')).tools.ruby, 'jruby-9.4.5.0');
+
+  write('.bun-version', '1.1.30\n');
+  assert.equal(readDeclaredTools(path.join(dir, '.bun-version')).tools.bun, '1.1.30');
+
+  write('.terraform-version', '1.7.5\n');
+  assert.equal(readDeclaredTools(path.join(dir, '.terraform-version')).tools.terraform, '1.7.5');
+
+  write('composer.json', '{"require":{"php":"^8.2","monolog/monolog":"^3.0"}}');
+  const composer = readDeclaredTools(path.join(dir, 'composer.json'));
+  assert.equal(composer.tools.php, '^8.2');
+  assert.deepEqual(composer.unsupported, []);
+
+  write('composer.json', '{"require":{"monolog/monolog":"^3.0"}}');
+  const noPhp = readDeclaredTools(path.join(dir, 'composer.json'));
+  assert.deepEqual(noPhp.tools, {});
+  assert.deepEqual(noPhp.unsupported, []);
+
+  write('composer.json', '{ broken');
+  assert.deepEqual(readDeclaredTools(path.join(dir, 'composer.json')).unsupported, ['php']);
+});
+
+test('declarations: package.json engine managers and Corepack packageManager (v2.5.0)', (t) => {
+  const { dir, write } = declared(t);
+  write('package.json', '{"engines":{"node":">=18","npm":"10","pnpm":"9"}}');
+  const base = readDeclaredTools(path.join(dir, 'package.json')).tools;
+  assert.equal(base.node, '>=18');
+  assert.equal(base.npm, '10');
+  assert.equal(base.pnpm, '9');
+
+  // Corepack 写法带完整性哈希：值只取版本号。
+  write('package.json', '{"packageManager":"yarn@4.1.0+sha512.abc123"}');
+  assert.equal(readDeclaredTools(path.join(dir, 'package.json')).tools.yarn, '4.1.0');
+
+  // packageManager 比 engines 里的同名校验更明确。
+  write('package.json', '{"engines":{"npm":"10"},"packageManager":"pnpm@9.1.0"}');
+  assert.equal(readDeclaredTools(path.join(dir, 'package.json')).tools.pnpm, '9.1.0');
+
+  // 能认出包管理器名却解析不出版本 -> unsupported；认不出的名字保持静默。
+  write('package.json', '{"packageManager":"npm@"}');
+  assert.deepEqual(readDeclaredTools(path.join(dir, 'package.json')).unsupported, ['npm']);
+  write('package.json', '{"packageManager":"other@1.0.0"}');
+  const other = readDeclaredTools(path.join(dir, 'package.json'));
+  assert.deepEqual(other.unsupported, []);
+  assert.deepEqual(other.tools, {});
+
+  // engines 里的非法值不能拖累无关工具。
+  write('package.json', '{"engines":{"node":">=20","bun":12}}');
+  const invalidBun = readDeclaredTools(path.join(dir, 'package.json'));
+  assert.equal(invalidBun.tools.node, '>=20');
+  assert.deepEqual(invalidBun.unsupported, ['bun']);
+});
+
 test('declarations: mise.local.toml wins over mise.toml; empty .nvmrc does not hide the parent', (t) => {
   const root = tmpDir(t);
   const child = path.join(root, 'app');

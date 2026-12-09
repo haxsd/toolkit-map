@@ -1,0 +1,58 @@
+{
+  "name": "toolkit-map",
+  "version": "2.5.0",
+  "description": "Cross-platform local toolchain discovery and version selection for AI coding agents: verified absolute paths, project declaration matching, read-only lookups, zero runtime dependencies.",
+  "type": "module",
+  "license": "MIT",
+  "bin": {
+    "toolkit-map": "./bin/toolkit-map.mjs",
+    "toolkit-map-mcp": "./mcp/server.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "files": [
+    "bin/",
+    "core/",
+    "mcp/server.mjs",
+    "mcp/lib/",
+    "mcp/package.json",
+    "schemas/",
+    "scripts/map.ps1",
+    "scripts/map-core.ps1",
+    "scripts/toolkit-common.ps1",
+    "scripts/census.ps1",
+    "scripts/census-data.tsv",
+    "scripts/census-text.tsv",
+    "scripts/tools.json",
+    "scripts/quickstart.ps1",
+    "templates/",
+    "VERSION",
+    "SKILL.md",
+    "AGENTS.md",
+    "README.md",
+    "README-EN.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "check": "node --check mcp/server.mjs && node --check mcp/lib/protocol.mjs && node --check mcp/lib/runner.mjs && node --check mcp/lib/tools.mjs && node --check mcp/lib/backend.mjs && node --check bin/toolkit-map.mjs && node --check core/version.mjs && node --check core/classifier.mjs && node --check core/declarations.mjs && node --check core/storage.mjs && node --check core/discovery.mjs && node --check core/readonly.mjs && node --check core/prober.mjs && node --check core/write.mjs && node --check core/quickstart.mjs && node --check core/diagnostics.mjs",
+    "test": "node --test mcp/test/protocol.test.mjs mcp/test/runner.test.mjs mcp/test/server.test.mjs mcp/test/maintenance.test.mjs mcp/test/integration.test.mjs mcp/test/contract.test.mjs mcp/test/maintenance-integration.test.mjs mcp/test/core-parity.test.mjs mcp/test/core-write.test.mjs mcp/test/check-diagnostics.test.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/haxsd/toolkit-map.git"
+  },
+  "homepage": "https://github.com/haxsd/toolkit-map",
+  "bugs": {
+    "url": "https://github.com/haxsd/toolkit-map/issues"
+  },
+  "keywords": [
+    "toolchain",
+    "version-manager",
+    "mcp",
+    "mise",
+    "powershell",
+    "ai-agent",
+    "cross-platform"
+  ]
+}
