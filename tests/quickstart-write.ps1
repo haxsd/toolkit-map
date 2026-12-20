@@ -546,6 +546,38 @@ try {
         if ($null -eq $previousCodexConfig) { Remove-Item Env:\TOOLKIT_MAP_CODEX_CONFIG -ErrorAction SilentlyContinue }
         else { $env:TOOLKIT_MAP_CODEX_CONFIG = $previousCodexConfig }
     }
+
+    # ---------- 15. Antigravity JSON：保留其它服务器、无 BOM、备份与二次写入幂等 ----------
+    $agyProject = Join-Path $temp 'antigravity-project'
+    $agyMap = Join-Path $temp 'antigravity-map.json'
+    $agyNode = Join-Path (Join-Path $temp 'bin') 'runtime-antigravity.cmd'
+    $agyConfig = Join-Path $temp 'antigravity-config.json'
+    New-TestProject $agyProject
+    New-FakeRuntime -Path $agyNode -Project $agyProject -Server $serverPath
+    Invoke-MapAdd -MapFile $agyMap -Tool node -Path $agyNode -Prefer
+    [IO.File]::WriteAllText($agyConfig, '{"mcpServers":{"other":{"command":"keep-other"}}}', (New-Object Text.UTF8Encoding($false)))
+
+    $previousAgyConfig = $env:TOOLKIT_MAP_ANTIGRAVITY_CONFIG
+    $env:TOOLKIT_MAP_ANTIGRAVITY_CONFIG = $agyConfig
+    try {
+        $agyFirst = Invoke-Quickstart -Project $agyProject -MapFile $agyMap -ExtraArgs @('-Mcp', '-WriteMcp', '-McpClient', 'antigravity')
+        Check 'Antigravity 首次写入退出码为 0' ($agyFirst.ExitCode -eq 0) "实际退出码：$($agyFirst.ExitCode)"
+        $agyBackups = @(Get-ChildItem -LiteralPath (Split-Path $agyConfig -Parent) -Filter 'antigravity-config.json.toolkit-map-*.bak' -ErrorAction SilentlyContinue)
+        Check 'Antigravity 写入前备份原配置' ($agyBackups.Count -ge 1)
+        $agyBytes = if ([IO.File]::Exists($agyConfig)) { [IO.File]::ReadAllBytes($agyConfig) } else { @() }
+        Check 'Antigravity 配置不得写 UTF-8 BOM' ($agyBytes.Count -gt 0 -and $agyBytes[0] -ne 0xef)
+        $agyDoc = if ([IO.File]::Exists($agyConfig)) { Read-ConfigObject $agyConfig } else { $null }
+        Check 'Antigravity 保留其它 MCP 服务器' ($agyDoc -and $agyDoc.mcpServers.other -and $agyDoc.mcpServers.other.command -eq 'keep-other')
+        Check 'Antigravity 写入 toolkit-map 与环境变量' ($agyDoc -and $agyDoc.mcpServers.'toolkit-map' -and $agyDoc.mcpServers.'toolkit-map'.env.TOOLKIT_MAP_PROJECT -and $agyDoc.mcpServers.'toolkit-map'.env.TOOLKIT_MAP_FILE)
+
+        $agySecond = Invoke-Quickstart -Project $agyProject -MapFile $agyMap -ExtraArgs @('-Mcp', '-WriteMcp', '-McpClient', 'antigravity')
+        Check 'Antigravity 二次写入退出码为 0' ($agySecond.ExitCode -eq 0) "实际退出码：$($agySecond.ExitCode)"
+        $agyAgain = Read-ConfigObject $agyConfig
+        Check 'Antigravity 二次写入幂等且保留其它服务器' ($agyAgain -and $agyAgain.mcpServers.other -and $agyAgain.mcpServers.other.command -eq 'keep-other' -and $agyAgain.mcpServers.'toolkit-map')
+    } finally {
+        if ($null -eq $previousAgyConfig) { Remove-Item Env:\TOOLKIT_MAP_ANTIGRAVITY_CONFIG -ErrorAction SilentlyContinue }
+        else { $env:TOOLKIT_MAP_ANTIGRAVITY_CONFIG = $previousAgyConfig }
+    }
 } finally {
     Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue
 }

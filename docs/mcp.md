@@ -35,7 +35,7 @@ $node
 & $node mcp\server.mjs --print-config
 ```
 
-想连同项目 `AGENTS.md` 一起接入时，Windows 可运行 `scripts/quickstart.ps1 -Project <目录> -Mcp -WriteMcp`，Windows / macOS / Linux 均支持 `node bin/toolkit-map.mjs quickstart --project <目录> --mcp --write-mcp`：两者都先执行 `setup`，再用地图找到 Node 18+，**核对 `--print-config` 的退出码和 JSON/TOML，并执行 `--check` 做启动检查**，全部通过后才把配置写入客户端文件（`-McpClient` / `--mcp-client` 支持 `cursor`（默认写 `.cursor/mcp.json`）、`claude`（写 `.mcp.json`）、`codex`（自动备份并安全整段替换 `~/.codex/config.toml` 的 `[mcp_servers.toolkit-map]`）、`both`（Cursor + Claude）与 `all`（三者全写））。已有文件会先备份，其他已有服务器条目保留；已有文件格式不合法或结构不符合预期时拒绝覆盖。
+想连同项目 `AGENTS.md` 一起接入时，Windows 可运行 `scripts/quickstart.ps1 -Project <目录> -Mcp -WriteMcp`，Windows / macOS / Linux 均支持 `node bin/toolkit-map.mjs quickstart --project <目录> --mcp --write-mcp`：两者都先执行 `setup`，再用地图找到 Node 18+，**核对 `--print-config` 的退出码和 JSON/TOML，并执行 `--check` 做启动检查**，全部通过后才把配置写入客户端文件（`-McpClient` / `--mcp-client` 支持 `cursor`（默认写 `.cursor/mcp.json`）、`claude`（写 `.mcp.json`）、`codex`（自动备份并安全整段替换 `~/.codex/config.toml` 的 `[mcp_servers.toolkit-map]`）、`antigravity`（自动备份并写入 `~/.gemini/config/mcp_config.json` 的 `mcpServers["toolkit-map"]`）、`both`（Cursor + Claude）与 `all`（四者全写））。已有文件会先备份，其他已有服务器条目保留；已有文件格式不合法或结构不符合预期时拒绝覆盖。
 
 `-McpClient claude` 只选择 MCP 配置文件，不会自动改变规则文件；默认仍是 `AGENTS.md`。如果要让 Claude Code 读取项目 `CLAUDE.md`，同时显式传入 `-RulesFile (Join-Path $project 'CLAUDE.md')`。可以先加 `-WhatIf` 查看规则目标。
 

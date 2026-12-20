@@ -5,7 +5,7 @@ function Get-MapPath {
 }
 function Get-DefaultMaintenancePolicy {
     # 未执行 setup 时不预授权；setup 会显式写入 autoUpdate=true（或用 -NoAutoUpdate 关闭）。
-    $maxAge = if ($script:MaxAgeHoursExplicit -and [int]$MaxAgeHours -gt 0) { [int]$MaxAgeHours } else { 24 }
+    $maxAge = if ($script:MaxAgeHoursExplicit -and [int]$MaxAgeHours -gt 0) { [int]$MaxAgeHours } else { 168 }
     return @{ autoUpdate = $false; autoScan = $false; maxMapAgeHours = $maxAge; configured = $false }
 }
 function Get-MaintenancePolicy {
@@ -19,7 +19,7 @@ function Get-MaintenancePolicy {
             }
         }
     }
-    try { if ([int]$policy.maxMapAgeHours -lt 1) { $policy.maxMapAgeHours = 24 } } catch { $policy.maxMapAgeHours = 24 }
+    try { if ([int]$policy.maxMapAgeHours -lt 1) { $policy.maxMapAgeHours = 168 } } catch { $policy.maxMapAgeHours = 168 }
     return $policy
 }
 function Set-MaintenancePolicy {
@@ -261,9 +261,22 @@ function Get-PathHits {
     foreach ($raw in ($env:PATH -split ';')) {
         $dir = $raw.Trim().Trim('"').TrimEnd('\')
         if (-not $dir) { continue }
-        foreach ($ext in @('.exe', '.cmd', '.bat', '.ps1', '')) {
+        # Windows 上同目录已有 .exe/.cmd/.bat 时，.ps1 与无后缀（Git Bash 用的）包装只是附庸，
+        # 不该被当成独立候选；无后缀 #! 包装即使没有原生伴生文件也不收录。
+        $native = New-Object System.Collections.Generic.List[string]
+        foreach ($ext in @('.exe', '.cmd', '.bat')) {
             $file = Join-Path $dir ($Name + $ext)
-            if ([IO.File]::Exists($file) -and -not $seen.ContainsKey($file.ToLowerInvariant())) { $seen[$file.ToLowerInvariant()] = $true; $file }
+            if ([IO.File]::Exists($file) -and -not $seen.ContainsKey($file.ToLowerInvariant())) {
+                $seen[$file.ToLowerInvariant()] = $true
+                $native.Add($file)
+            }
+        }
+        if ($native.Count -gt 0) { foreach ($file in $native) { $file }; continue }
+        foreach ($ext in @('.ps1', '')) {
+            $file = Join-Path $dir ($Name + $ext)
+            if (-not [IO.File]::Exists($file)) { continue }
+            if ($ext -eq '' -and (Test-ToolkitWindowsUnixScript $file)) { continue }
+            if (-not $seen.ContainsKey($file.ToLowerInvariant())) { $seen[$file.ToLowerInvariant()] = $true; $file }
         }
     }
 }
@@ -854,9 +867,21 @@ function Invoke-Find {
     foreach ($candidate in $existing) {
         if (-not $candidate.path) { continue }
         $view = $candidate.Clone()
+        if (Test-ToolkitHostRuntimePath $candidate.path) { $view.source = 'ide-host' }
         if (-not [IO.File]::Exists($candidate.path)) {
             $view.verification = 'unavailable'; $view.usable = $false; $view.reachable = $false
         } else {
+            if ([IO.Path]::GetExtension($candidate.path).ToLowerInvariant() -eq '.ps1' -or (Test-ToolkitWindowsUnixScript $candidate.path)) {
+                $item = Get-Item -LiteralPath $candidate.path -ErrorAction SilentlyContinue
+                if (-not $item -or $item.PSIsContainer -or $item.Length -eq 0) {
+                    $view.verification = 'unavailable'; $view.usable = $false
+                } else {
+                    $view.verification = 'skipped'; $view.usable = $null
+                }
+                $view.reachable = [bool]($currentPathDirs -contains (Get-ToolkitNormalizedPath (Split-Path $candidate.path -Parent)))
+                $live.Add($view)
+                continue
+            }
             $item = Get-Item -LiteralPath $candidate.path -ErrorAction SilentlyContinue
             $recorded = ConvertTo-MapTimestampTicks $candidate.modifiedAt
             if (-not $item -or $item.PSIsContainer -or $item.Length -eq 0) {
@@ -972,7 +997,7 @@ function Invoke-Find {
         $fields.reason = if ($preferredPath -and $preferredPath -eq $c.path) { 'user_preference' } elseif ($requirement.version) { 'requirement_match' } elseif ($pathDefault -and (Get-ToolkitNormalizedPath $pathDefault) -eq (Get-ToolkitNormalizedPath $c.path)) { 'machine_default' } else { 'available_candidate' }
         $fields.invocation = @{ executable = $c.path; arguments = @(); cwd = if ($Project) { [IO.Path]::GetFullPath($Project) } else { (Get-Location).Path } }
         if ($requirement.scope -eq 'project') { $fields.environmentHint = '需要项目环境变量或配套工具时，通过已登记的 mise 执行 mise exec -- <命令>。' }
-        if ($recommended) {
+        if ($recommended -and $pendingCount -gt 0) {
             $fields.hint = if ($maintenance.autoAllowed) { '地图有可维护项；agent 可先执行 update 并重试。' } else { '地图有可维护项；确认后可执行 update 或 scan。' }
         }
         return (New-MapResult 'ok' $fields)
@@ -1152,8 +1177,20 @@ function Invoke-Doctor {
         $checks.Add(@{ name = 'freshness'; ok = (-not $state.stale -and $state.deadCandidates -eq 0); detail = $state.hint })
         $checks.Add(@{ name = 'path_context'; ok = $true; detail = if ($state.pathChanged) { '当前进程 PATH 与扫描时不同；可能只是不同会话的激活状态。' } else { '当前进程 PATH 与扫描时一致。' } })
         $blockedPaths = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
-        foreach ($candidate in @($map.tools.Values | ForEach-Object { $_.candidates } | Where-Object { $_.verification -ne 'verified' })) {
-            $key = try { Get-ToolkitNormalizedPath "$($candidate.path)" } catch { "$($candidate.path)" }
+        foreach ($candidate in @($map.tools.Values | ForEach-Object { $_.candidates })) {
+            if (-not $candidate -or -not $candidate.path) { continue }
+            $candidatePath = "$($candidate.path)"
+            if (Test-ToolkitHostRuntimePath $candidatePath) { continue }
+            if ([IO.Path]::GetExtension($candidatePath).ToLowerInvariant() -eq '.ps1' -or (Test-ToolkitWindowsUnixScript $candidatePath)) { continue }
+            $ver = "$($candidate.verification)"
+            if ([IO.File]::Exists($candidatePath)) {
+                $item = Get-Item -LiteralPath $candidatePath -ErrorAction SilentlyContinue
+                if (-not $item -or $item.PSIsContainer -or $item.Length -eq 0) { $ver = 'unavailable' }
+                elseif ((Test-IsShimPath $candidatePath) -or (Test-IsStoreAlias $candidatePath) -or (Test-IsEnvInternal $candidatePath) -or -not (Test-ToolkitProbeSafe $candidatePath)) { $ver = 'skipped' }
+                elseif (-not $candidate.verification -or $candidate.size -ne $item.Length -or $null -eq (ConvertTo-MapTimestampTicks $candidate.modifiedAt) -or (ConvertTo-MapTimestampTicks $candidate.modifiedAt) -ne $item.LastWriteTimeUtc.Ticks) { $ver = 'unverified' }
+            } else { $ver = 'unavailable' }
+            if ($ver -eq 'verified' -or $ver -eq 'skipped') { continue }
+            $key = try { Get-ToolkitNormalizedPath $candidatePath } catch { $candidatePath }
             [void]$blockedPaths.Add($key)
         }
         $blocked = $blockedPaths.Count

@@ -20,6 +20,7 @@ import {
   getMiseDataDir,
   getWarehouseRoot,
   isEnvInternal,
+  isHostRuntimePath,
   isShimPath,
   isStoreAlias,
   isWindowsPlatform,
@@ -182,6 +183,7 @@ export async function refreshRecordedCandidate(candidate, preferredPath, options
   missing.reachable = false;
   missing.checkedAt = new Date().toISOString();
   if (missing.source === undefined || missing.source === null) missing.source = 'manual';
+  if (isHostRuntimePath(missing.path)) missing.source = 'ide-host';
   if (missing.version === undefined || missing.version === null) missing.version = '';
   if (missing.note === undefined || missing.note === null) missing.note = '';
   if (missing.isShim === undefined || missing.isShim === null) missing.isShim = isShimPath(missing.path, env, platform);

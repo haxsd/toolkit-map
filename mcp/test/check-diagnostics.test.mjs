@@ -12,9 +12,11 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { computeScanWarnings } from '../../core/diagnostics.mjs';
-import { runCheck, runDoctor, runRedactedSummary } from '../../core/readonly.mjs';
+import { runCheck, runDoctor, runFind, runRedactedSummary } from '../../core/readonly.mjs';
 import { runScan } from '../../core/write.mjs';
 import { saveMap } from '../../core/storage.mjs';
+import { isWindowsUnixScript } from '../../core/classifier.mjs';
+import { planProbe } from '../../core/prober.mjs';
 
 const REPO_ROOT = path.resolve(fileURLToPath(new URL('../../', import.meta.url)));
 const CLI = path.join(REPO_ROOT, 'bin', 'toolkit-map.mjs');
@@ -429,4 +431,126 @@ test('cli: check 端到端（JSON 与人类可读输出）', { timeout: 60000 },
 
   const help = await runCliProcess(['help', '--json'], env);
   assert.ok(JSON.parse(help.stdout).actions.includes('check'));
+});
+
+
+// ---------- v2.5.x 真实调用驱动的增强 ----------
+
+test('check: monorepo 与 Tauri 子项目声明被发现，vendor 等目录被跳过', async (t) => {
+  const dir = tempDir(t);
+  const project = path.join(dir, 'project');
+  mkdirSync(path.join(project, 'apps', 'desktop'), { recursive: true });
+  mkdirSync(path.join(project, 'apps', 'devin', 'vendor', 'demo'), { recursive: true });
+  writeFileSync(path.join(project, 'Cargo.toml'), '[workspace]\nmembers = [\n  "apps/desktop/src-tauri"\n]\n');
+  writeFileSync(path.join(project, 'apps', 'desktop', 'package.json'), JSON.stringify({ engines: { node: '>=22.12.0' } }));
+  writeFileSync(path.join(project, 'apps', 'devin', 'vendor', 'demo', 'package.json'), JSON.stringify({ engines: { node: '>=12' } }));
+  const exe = makeExe(path.join(dir, 'tools', 'node'), 'node');
+  const mapFile = path.join(dir, 'map.json');
+  await writeMapFor(mapFile, { node: { candidates: [candidateFor(exe, '24.15.0')], preferredPath: '' } });
+
+  const result = runCheck({ project, mapFile, skipScan: true }, { env: envFor(dir), platform: process.platform });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  const subItem = result.items.find((item) => item.requirement?.scope === 'subproject');
+  assert.ok(subItem, JSON.stringify(result.items));
+  assert.equal(subItem.tool, 'node');
+  assert.equal(subItem.requirement.version, '>=22.12.0');
+  assert.match(subItem.requirement.source.replace(/\\/g, '/'), /apps\/desktop\/package\.json$/);
+  assert.equal(result.declarations.some((d) => /vendor/i.test(d.path)), false, JSON.stringify(result.declarations));
+  assert.equal(result.declarations.some((d) => /apps[\\/]desktop[\\/]package\.json$/i.test(d.path)), true);
+});
+
+test('windows: 无后缀 Unix 脚本与 .ps1 被跳过，旧 codex-runtimes 记录重分类为 ide-host', async (t) => {
+  // 非 Windows 上该判定必须是 no-op，不能误杀正常的 #! 可执行脚本。
+  assert.equal(isWindowsUnixScript('/tmp/bin/npm', 'linux'), false);
+  if (!IS_WINDOWS) return;
+
+  const dir = tempDir(t);
+  const bin = path.join(dir, 'bin');
+  mkdirSync(bin, { recursive: true });
+  const npmUnix = path.join(bin, 'npm');
+  writeFileSync(npmUnix, '#!/bin/sh\necho 11.0.0\n');
+  const npmCmd = path.join(bin, 'npm.cmd');
+  writeFileSync(npmCmd, '@echo off\r\necho 11.0.0\r\n');
+  const ps1 = path.join(bin, 'tool.ps1');
+  writeFileSync(ps1, 'Write-Output 1.0.0');
+  // npm 是 node 启动器：给同目录一个 node.exe 伴生，让护栏走到 Windows Unix 脚本判定分支。
+  writeFileSync(path.join(bin, 'node.exe'), 'MZfake');
+  assert.equal(isWindowsUnixScript(npmUnix), true);
+  assert.equal(isWindowsUnixScript(npmCmd), false);
+  assert.equal(planProbe(npmUnix, ['--version'], { env: envFor(dir, { PATH: bin }), platform: 'win32' }).skip, 'unsupported_probe');
+
+  const mapFile = path.join(dir, 'map.json');
+  const goneCodex = path.join(dir, '.cache', 'codex-runtimes', 'codex-primary-runtime', 'dependencies', 'bin', 'fallback', 'pnpm.cmd');
+  const legacyCandidate = {
+    id: `path-${'1'.repeat(64)}`,
+    path: goneCodex,
+    version: '11.25.0',
+    source: 'manual',
+    verification: 'verified',
+    usable: true,
+    reachable: false,
+    isShim: false,
+    size: 123,
+    modifiedAt: new Date().toISOString(),
+    note: '',
+    checkedAt: new Date().toISOString()
+  };
+  await saveMap({
+    schemaVersion: 2,
+    warehouse: path.join(dir, 'toolchains'),
+    tools: {
+      npm: {
+        candidates: [
+          { ...candidateFor(npmCmd, '11.0.0'), source: 'system' },
+          { ...candidateFor(npmUnix, ''), source: 'system', verification: 'unverified' }
+        ],
+        preferredPath: ''
+      },
+      tool: {
+        candidates: [{ ...candidateFor(ps1, ''), source: 'system', verification: 'unverified' }],
+        preferredPath: ''
+      },
+      pnpm: { candidates: [legacyCandidate], preferredPath: '' }
+    },
+    scannedAt: new Date().toISOString(),
+    pathSnapshot: '',
+    settings: { maintenance: { autoUpdate: false, autoScan: false, maxMapAgeHours: 168, configured: true } }
+  }, { mapFile, platform: process.platform, env: envFor(dir) });
+
+  const env = envFor(dir, { PATH: bin });
+  const npmFind = runFind({ tool: 'npm', mapFile, project: dir, skipScan: true }, { env, platform: process.platform });
+  assert.equal(npmFind.ok, true, JSON.stringify(npmFind));
+  assert.equal(npmFind.maintenance.pending.count, 0, JSON.stringify(npmFind.maintenance));
+  const unixView = npmFind.candidates.find((candidate) => candidate.path === npmUnix);
+  assert.equal(unixView.verification, 'skipped');
+
+  const ps1Find = runFind({ tool: 'tool', mapFile, project: dir, skipScan: true }, { env, platform: process.platform });
+  assert.equal(ps1Find.candidates.find((candidate) => candidate.path === ps1).verification, 'skipped');
+
+  const pnpmFind = runFind({ tool: 'pnpm', mapFile, project: dir, skipScan: true }, { env, platform: process.platform });
+  assert.equal(pnpmFind.candidates.find((candidate) => candidate.path === goneCodex).source, 'ide-host');
+});
+
+test('find: 默认过期阈值为 168h，命中且仅 map_stale 时不输出噪音 hint', async (t) => {
+  const dir = tempDir(t);
+  const project = path.join(dir, 'project');
+  mkdirSync(project, { recursive: true });
+  const exe = makeExe(path.join(dir, 'tools', 'node'), 'node');
+  const mapFile = path.join(dir, 'map.json');
+  await saveMap({
+    schemaVersion: 2,
+    warehouse: path.join(dir, 'toolchains'),
+    tools: { node: { candidates: [candidateFor(exe, '22.5.1')], preferredPath: '' } },
+    scannedAt: new Date(Date.now() - 200 * 3_600_000).toISOString(),
+    pathSnapshot: '',
+    settings: { maintenance: { autoUpdate: false, autoScan: false, configured: true } }
+  }, { mapFile, platform: process.platform, env: envFor(dir) });
+
+  const env = envFor(dir, { PATH: path.dirname(exe) });
+  const result = runFind({ tool: 'node', mapFile, project, skipScan: true }, { env, platform: process.platform });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(result.maintenance.policy.maxMapAgeHours, 168);
+  assert.equal(result.maintenance.map.stale, true);
+  assert.equal(result.maintenance.pending.count, 0);
+  assert.equal(result.hint, undefined);
 });

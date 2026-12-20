@@ -13,7 +13,7 @@ import { CoreError, writeAtomicUtf8 } from './storage.mjs';
 import { versionSatisfies } from './version.mjs';
 import { runSetup } from './write.mjs';
 
-export const MCP_CLIENTS = ['cursor', 'claude', 'codex', 'both', 'all'];
+export const MCP_CLIENTS = ['cursor', 'claude', 'codex', 'antigravity', 'both', 'all'];
 
 const DEFAULT_REPO_ROOT = path.dirname(fileURLToPath(new URL('.', import.meta.url)));
 
@@ -73,6 +73,20 @@ export function getMcpTargets(projectDir, mcpClient = 'cursor', env = process.en
       name: 'Codex',
       path: codexPath,
       format: 'toml'
+    });
+  }
+  if (client === 'antigravity' || client === 'all') {
+    const home = envHome(env, platform);
+    const antigravityPath = env.TOOLKIT_MAP_ANTIGRAVITY_CONFIG
+      ? resolvePlatformPath(env.TOOLKIT_MAP_ANTIGRAVITY_CONFIG, platform)
+      : (home ? pathJoin(home, '.gemini', 'config', 'mcp_config.json', platform) : '');
+    if (!antigravityPath) {
+      throw new CoreError('invalid_argument', '找不到用户主目录，无法确定 Antigravity mcp_config.json 路径；请设置 TOOLKIT_MAP_ANTIGRAVITY_CONFIG。');
+    }
+    targets.push({
+      name: 'Antigravity',
+      path: antigravityPath,
+      format: 'json'
     });
   }
   return targets;

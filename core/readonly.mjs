@@ -25,12 +25,13 @@ import {
   isShimPath,
   isStoreAlias,
   isWindowsPlatform,
+  isWindowsUnixScript,
   loadToolsConfig,
   statOrLstat,
   normalizePath,
   pathJoin
 } from './classifier.mjs';
-import { getDeclarations } from './declarations.mjs';
+import { getDeclarations, getSubprojectDeclarations } from './declarations.mjs';
 import { buildNoProbeCandidate, discoverToolCandidatePaths, getNormalizedPathDirs } from './discovery.mjs';
 import { findPathCommand } from './classifier.mjs';
 import {
@@ -266,7 +267,9 @@ function maintenanceEligible(candidate, env, platform, allowIdeHost) {
 // 而地图还没刷新时，会一直回报陈旧的 verified。statOrLstat 已经是零异常实现。
 function liveView(candidate, env, platform, pathDirs) {
   const view = { ...candidate };
-  if (!candidate.path) return view;
+  if (!candidate?.path) return view;
+  // 旧地图里可能把宿主目录（如 .cache\codex-runtimes）标成 manual；按路径规则即时修正（包括已被删除的缓存）。
+  if (isHostRuntimePath(candidate.path)) view.source = 'ide-host';
   const dirKey = normalizePath(path.dirname(candidate.path), platform);
   view.reachable = pathDirs.has(dirKey);
 
@@ -277,6 +280,10 @@ function liveView(candidate, env, platform, pathDirs) {
   }
   if (info.size === 0) {
     view.verification = 'unavailable'; view.usable = false;
+    return view;
+  }
+  if (isWindowsPlatform(platform) && (path.extname(candidate.path).toLowerCase() === '.ps1' || isWindowsUnixScript(candidate.path, platform))) {
+    view.verification = 'skipped'; view.usable = null;
     return view;
   }
   if (isShimPath(candidate.path, env, platform) || isStoreAlias(candidate.path) || isEnvInternal(candidate.path, platform)
@@ -295,7 +302,6 @@ function liveView(candidate, env, platform, pathDirs) {
 
 function compactCandidateView(candidate) {
   return {
-    id: candidate.id,
     path: candidate.path,
     version: candidate.version,
     source: candidate.source,
@@ -320,6 +326,28 @@ function projectCompactCandidates(allCandidates, chosen, limit = 5) {
     if (ordered.length >= limit) break;
   }
   return ordered;
+}
+
+function compactFindFields(fields, maintenance, requirement, allCandidates, chosen) {
+  delete fields.search;
+  if (!fields.note) delete fields.note;
+  if (!requirement.version) delete fields.requirement;
+  const compactMaintenance = {
+    required: maintenance.required,
+    recommended: maintenance.recommended,
+    reason: maintenance.reason,
+    autoAllowed: maintenance.autoAllowed,
+    actions: maintenance.actions,
+    stale: maintenance.map.stale,
+    pendingCount: maintenance.pending.count
+  };
+  if (maintenance.pending.paths.length) compactMaintenance.pendingPaths = maintenance.pending.paths;
+  fields.maintenance = compactMaintenance;
+  fields.candidates = projectCompactCandidates(allCandidates, chosen);
+  if (allCandidates.length > fields.candidates.length) {
+    fields.candidatesTruncated = true;
+    fields.candidateCount = allCandidates.length;
+  }
 }
 
 export function runFind(options = {}, context = {}) {
@@ -461,14 +489,8 @@ export function runFind(options = {}, context = {}) {
       const cwd = options.project ? (isWindowsPlatform(platform) ? path.win32.resolve(String(options.project)) : path.posix.resolve(String(options.project))) : process.cwd();
       fields.invocation = { executable: chosen.path, arguments: [], cwd };
       if (requirement.scope === 'project') fields.environmentHint = '需要项目环境变量或配套工具时，通过已登记的 mise 执行 mise exec -- <命令>。';
-      if (recommended) fields.hint = maintenance.autoAllowed ? '地图有可维护项；agent 可先执行 update 并重试。' : '地图有可维护项；确认后可执行 update 或 scan。';
-      if (options.compact) {
-        fields.candidates = projectCompactCandidates(allCandidates, chosen);
-        if (allCandidates.length > fields.candidates.length) {
-          fields.candidatesTruncated = true;
-          fields.candidateCount = allCandidates.length;
-        }
-      }
+      if (recommended && pendingCount > 0) fields.hint = maintenance.autoAllowed ? '地图有可维护项；agent 可先执行 update 并重试。' : '地图有可维护项；确认后可执行 update 或 scan。';
+      if (options.compact) compactFindFields(fields, maintenance, requirement, allCandidates, chosen);
       return result('find', 'ok', fields);
     }
 
@@ -476,13 +498,7 @@ export function runFind(options = {}, context = {}) {
       ? '没有满足要求的已验证候选；不会降级。确认后可使用 update、scan 或 add 验证已有副本。'
       : '没有符合条件的已验证候选；find 不执行候选或修改地图。确认后可使用 update、scan 或 add 验证已有副本。';
     if (maintenance.autoAllowed) fields.hint += ' 已允许定向 update：agent 可先执行 update 并重试。';
-    if (options.compact) {
-      fields.candidates = projectCompactCandidates(allCandidates, null);
-      if (allCandidates.length > fields.candidates.length) {
-        fields.candidatesTruncated = true;
-        fields.candidateCount = allCandidates.length;
-      }
-    }
+    if (options.compact) compactFindFields(fields, maintenance, requirement, allCandidates, null);
     return result('find', status, fields, false);
   } catch (error) {
     return failResult('find', error);
@@ -556,10 +572,14 @@ export function runDoctor(options = {}, context = {}) {
         detail: state.pathChanged ? '当前进程 PATH 与扫描时不同；可能只是不同会话的激活状态。' : '当前进程 PATH 与扫描时一致。'
       });
       const blockedPaths = new Set();
+      const pathDirs = getNormalizedPathDirs(env, platform);
       for (const entry of Object.values(map.tools ?? {})) {
         for (const candidate of Array.isArray(entry?.candidates) ? entry.candidates : []) {
-          if (candidate?.verification === 'verified') continue;
-          if (candidate?.path) blockedPaths.add(normalizePath(candidate.path, platform));
+          if (!candidate?.path) continue;
+          const view = liveView(candidate, env, platform, pathDirs);
+          if (view.source === 'ide-host' || view.verification === 'skipped') continue;
+          if (view.verification === 'verified') continue;
+          blockedPaths.add(normalizePath(candidate.path, platform));
         }
       }
       blocked = blockedPaths.size;
@@ -632,7 +652,10 @@ function collectProjectRequirements(projectDecl) {
   const requirements = new Map();
   const unsupported = new Map();
   const wildcardFiles = [];
+  const extra = [];
+  const extraKeys = new Set();
   for (const declaration of projectDecl) {
+    const isSubproject = declaration.scope === 'subproject';
     for (const name of Array.isArray(declaration.unsupported) ? declaration.unsupported : []) {
       if (name && name !== '*') unsupported.set(name, { source: declaration.path });
     }
@@ -643,10 +666,21 @@ function collectProjectRequirements(projectDecl) {
     }
     for (const [key, value] of Object.entries(declaration.tools ?? {})) {
       const name = canonicalToolName(key);
-      if (!requirements.has(name)) requirements.set(name, { version: String(value), source: String(declaration.path ?? ''), scope: declaration.scope });
+      const version = String(value);
+      if (!isSubproject) {
+        if (!requirements.has(name)) requirements.set(name, { version, source: String(declaration.path ?? ''), scope: declaration.scope });
+      } else {
+        // 子项目与根目录相同约束不重复；不同约束（如根 node >=18、apps/desktop node >=22.12.0）单独成项。
+        const rootReq = requirements.get(name);
+        if (rootReq && rootReq.version === version) continue;
+        const key2 = `${name}\0${version}`;
+        if (extraKeys.has(key2)) continue;
+        extraKeys.add(key2);
+        extra.push({ name, version, source: String(declaration.path ?? ''), scope: 'subproject' });
+      }
     }
   }
-  return { requirements, unsupported, wildcardFiles };
+  return { requirements, unsupported, wildcardFiles, extra };
 }
 
 // 一个工具在项目上下文下的判定。复用 find 的 liveView / 候选合并 / 选择策略，
@@ -731,8 +765,10 @@ export function runCheck(options = {}, context = {}) {
     const map = readMap(mapPath);
     if (!map) throw new CoreError('map_missing', '还没有地图，请明确授权后执行 scan。');
 
-    const declarations = projectDeclarations(getDeclarations(projectPath || undefined, env, platform));
-    const { requirements, unsupported, wildcardFiles } = collectProjectRequirements(declarations);
+    const rootDeclarations = projectDeclarations(getDeclarations(projectPath || undefined, env, platform));
+    const subDeclarations = projectPath ? getSubprojectDeclarations(projectPath, env, platform) : [];
+    const declarations = [...rootDeclarations, ...subDeclarations];
+    const { requirements, unsupported, wildcardFiles, extra } = collectProjectRequirements(declarations);
     const policy = getMaintenancePolicy(map);
     const age = getMapAgeHours(map.scannedAt);
     const stale = age === null || age > Number(policy.maxMapAgeHours);
@@ -800,6 +836,30 @@ export function runCheck(options = {}, context = {}) {
       }
       const item = evaluateCheckItem(name, requirement, options, ctx, map, pathDirs);
       // 定向 update 的授权来自维护策略；这里只描述，不执行。
+      if (item.status !== 'ok') item.maintenanceAutoAllowed = Boolean(policy.autoUpdate);
+      items.push(item);
+    }
+    for (const entry of extra) {
+      const requirement = { version: entry.version, source: entry.source, scope: 'subproject' };
+      if (!isRequirementSupported(requirement.version)) {
+        items.push({
+          tool: entry.name,
+          ok: false,
+          status: 'requirement_unsupported',
+          found: false,
+          requirement,
+          path: '',
+          version: '',
+          source: '',
+          verification: '',
+          reason: '',
+          maintenanceRequired: false,
+          maintenanceAutoAllowed: false,
+          ...(options.compact ? {} : { pathDefault: '', hint: `无法判定版本要求：${requirement.version}（${requirement.source}）；请用支持的 -Version 或通过管理器执行。` })
+        });
+        continue;
+      }
+      const item = evaluateCheckItem(entry.name, requirement, options, ctx, map, pathDirs);
       if (item.status !== 'ok') item.maintenanceAutoAllowed = Boolean(policy.autoUpdate);
       items.push(item);
     }

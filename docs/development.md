@@ -12,7 +12,7 @@
 | scripts/census-text.tsv | 两个扫描内核共用的中英文案（key、lang、text），必须与脚本同目录 |
 | scripts/census-data.tsv | 两个扫描内核共用的扫描数据（kind、os、value）：探测相对路径、候选根目录、解析命令表、约定命令名；os 为 win（census.ps1）/ unix（census.sh）/ all，必须与脚本同目录 |
 | scripts/bootstrap.ps1 / bootstrap.sh | 可选的 mise 环境配置，会修改机器 |
-| scripts/quickstart.ps1 | 项目接入：执行 setup，按需查找 Node 18+；`-Mcp` 打印配置，`-WriteMcp` 写入 Cursor/Claude 项目级配置及 Codex 全局配置（`-McpClient cursor\|claude\|codex\|both\|all`，备份并安全整段替换，保留其他服务器）；`-WhatIf` 只预览 |
+| scripts/quickstart.ps1 | 项目接入：执行 setup，按需查找 Node 18+；`-Mcp` 打印配置，`-WriteMcp` 写入 Cursor/Claude 项目级配置、Codex 与 Antigravity 全局配置（`-McpClient cursor\|claude\|codex\|antigravity\|both\|all`，备份并安全整段替换，保留其他服务器）；`-WhatIf` 只预览 |
 | scripts/build-release.ps1 | 从 HEAD 构建运行时 ZIP（剥离测试/CI，包含 `core/`、`bin/` 与 `mcp/lib/backend.mjs`）并生成 SHA256；发布 workflow 复用同一脚本 |
 | scripts/demo.ps1 | 临时地图上的 2 分钟演示，不读写本机地图 |
 | core/ | 零依赖 Node 18+ ESM 跨平台内核（只读快路径、探测与写动作、`quickstart.mjs`、`diagnostics.mjs`、21 种声明读取、文件锁与原子写入） |

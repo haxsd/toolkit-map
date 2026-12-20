@@ -152,6 +152,22 @@ function Get-ToolkitShebang {
     return (([Text.Encoding]::UTF8.GetString($buffer, 2, $count - 2) -split "`r?`n")[0]).Trim()
 }
 
+# Windows 上给 Git Bash / WSL 用的无后缀脚本包装（npm、npx、docker、opencode 等）：
+# 不是 Win32 可执行格式，不该被当成候选或探测；同目录有同名 .exe/.cmd/.bat 时通常存在伴生包装。
+function Test-ToolkitWindowsUnixScript {
+    param([string]$Path)
+    if (-not $Path) { return $false }
+    if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) { return $false }
+    if ([IO.Path]::GetExtension($Path) -ne '') { return $false }
+    if (Get-ToolkitShebang $Path) { return $true }
+    $dir = Split-Path $Path -Parent
+    $leaf = Split-Path $Path -Leaf
+    foreach ($ext in @('.exe', '.cmd', '.bat')) {
+        if ([IO.File]::Exists((Join-Path $dir ($leaf + $ext)))) { return $true }
+    }
+    return $false
+}
+
 function Test-ToolkitProbeSafe {
     # 执行该文件做版本探测是否安全：自身不是 shim，#! 解释器（env 按 PATH 解析）不是 shim，
     # node 启动器实际会用的 node 也必须安全。解析不出解释器时宁可不执行。
@@ -304,6 +320,7 @@ function Get-ToolkitProbePlan {
     $ext = [IO.Path]::GetExtension($Exe).ToLowerInvariant()
     # 不探测 PowerShell 脚本的版本：拖慢且结果无意义
     if ($ext -eq '.ps1') { return @{ skip = 'unsupported_probe' } }
+    if ($ext -eq '' -and (Test-ToolkitWindowsUnixScript $Exe)) { return @{ skip = 'unsupported_probe' } }
     # 带 %VAR% 的 .cmd/.bat 是模板启动器（常见于 scoop/choco 的 shim），
     # cmd.exe 会展开里面的变量去执行别的东西，结果与"探测这个文件"无关。
     if ($ext -in @('.cmd', '.bat') -and $Exe -match '%') { return @{ skip = 'skipped' } }

@@ -53,7 +53,7 @@ node bin/toolkit-map.mjs update node --json
 node bin/toolkit-map.mjs add node --path /path/to/node --json
 ```
 
-`quickstart.ps1 -McpClient` 与 `bin/toolkit-map.mjs quickstart --mcp-client` 均支持 `cursor`（默认）、`claude`、`codex`、`both`（Cursor + Claude）与 `all`（三者全写）。
+`quickstart.ps1 -McpClient` 与 `bin/toolkit-map.mjs quickstart --mcp-client` 均支持 `cursor`（默认）、`claude`、`codex`、`antigravity`、`both`（Cursor + Claude）与 `all`（四者全写）。
 
 从 GitHub 安装（需要 Node 18+，零第三方依赖；暂未发布到 npmjs）：
 

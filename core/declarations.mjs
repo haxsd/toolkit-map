@@ -4,7 +4,7 @@
 // 只读：这里不执行任何工具，也不写任何文件。解析不出来的声明记为 unsupported，
 // 上层据此返回 requirement_unsupported，而不是把"看不懂"当成"没有声明"。
 
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { canonicalToolName, envHome, isWindowsPlatform, pathJoin } from './classifier.mjs';
 
@@ -382,5 +382,128 @@ export function getDeclaredVersions(declarations) {
       if (!Object.prototype.hasOwnProperty.call(out, name)) out[name] = String(value);
     }
   }
+  return out;
+}
+
+
+// ---------- Monorepo / Tauri 子项目声明（仅供 check 使用）----------
+// 真实仓库（Rust workspace + Tauri 前端）常把 engines 放在 apps/*、crates/*/ui、
+// workspace members 里；只向上扫父目录会漏掉它们。这里做有界、只读的一层/两层发现。
+const SUBPROJECT_SKIP_SEGMENT = /^(\.git|node_modules|target|dist|build|out|\.next|\.nuxt|\.venv|venv|__pycache__|vendor|third_party|archive|tests|test|__tests__|fixtures|examples|docs|benchmarks|support|\..*)$/i;
+const SUBPROJECT_SCAN_LIMIT = 30;
+
+function isExcludedSubdir(relPath) {
+  return String(relPath).split(/[\\/]+/).some((seg) => SUBPROJECT_SKIP_SEGMENT.test(seg));
+}
+
+function listSubdirectories(dir) {
+  try {
+    return readdirSync(dir, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name);
+  } catch {
+    return [];
+  }
+}
+
+function readCargoWorkspaceMembers(project, p) {
+  const file = p.join(project, 'Cargo.toml');
+  if (!existsSync(file)) return [];
+  let text = '';
+  try { text = readText(file); } catch { return []; }
+  const section = /(?:^|\n)\s*\[workspace\]\s*([\s\S]*?)(?=\n\s*\[|\s*$)/.exec(text);
+  if (!section) return [];
+  const block = /(?:^|\n)\s*members\s*=\s*\[([\s\S]*?)\]/.exec(section[1]);
+  if (!block) return [];
+  return [...block[1].matchAll(/["']([^"']+)["']/g)].map((match) => match[1].trim()).filter(Boolean);
+}
+
+function readPackageWorkspaces(project, p) {
+  const file = p.join(project, 'package.json');
+  if (!existsSync(file)) return [];
+  let pkg = null;
+  try { pkg = JSON.parse(readText(file)); } catch { return []; }
+  let workspaces = pkg?.workspaces;
+  if (workspaces && !Array.isArray(workspaces) && Array.isArray(workspaces.packages)) workspaces = workspaces.packages;
+  if (!Array.isArray(workspaces)) return [];
+  return workspaces
+    .filter((item) => typeof item === 'string' && item.trim() && !item.trim().startsWith('!'))
+    .map((item) => item.trim().replace(/\\/g, '/').replace(/\/+$/, ''))
+    .filter(Boolean);
+}
+
+function subprojectCandidateDirs(project, p) {
+  const dirs = [];
+  const seen = new Set();
+  const add = (rel) => {
+    const norm = String(rel ?? '').trim().replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, '');
+    if (!norm || norm.startsWith('/') || /^[A-Za-z]:/.test(norm) || norm.split('/').includes('..')) return;
+    if (isExcludedSubdir(norm)) return;
+    const key = norm.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    dirs.push(norm);
+  };
+
+  for (const member of readCargoWorkspaceMembers(project, p)) {
+    const norm = member.replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, '');
+    if (!norm) continue;
+    add(norm);
+    if (norm.endsWith('/src-tauri')) {
+      const parent = norm.slice(0, -'/src-tauri'.length);
+      add(parent);
+      add(`${parent}/ui`);
+    }
+  }
+
+  for (const pattern of readPackageWorkspaces(project, p)) {
+    if (pattern === '*' || pattern === '**') continue;
+    if (pattern.endsWith('/*')) {
+      const base = pattern.slice(0, -2);
+      for (const name of listSubdirectories(p.join(project, ...base.split('/')))) add(`${base}/${name}`);
+    } else if (!pattern.includes('*')) {
+      add(pattern);
+    }
+  }
+
+  for (const base of ['apps', 'packages', 'crates', 'services']) {
+    for (const name of listSubdirectories(p.join(project, base))) {
+      add(`${base}/${name}`);
+      if (base === 'crates') add(`${base}/${name}/ui`);
+      if (base === 'apps') add(`${base}/${name}/src-tauri`);
+    }
+  }
+  for (const name of ['frontend', 'backend', 'web', 'ui', 'desktop', 'server', 'client']) add(name);
+  return dirs;
+}
+
+// 返回子项目声明 [{ scope: 'subproject', path, tools, unsupported }]，与根目录声明同形。
+export function getSubprojectDeclarations(projectPath, env = process.env, platform = process.platform) {
+  if (!projectPath) return [];
+  const p = isWindowsPlatform(platform) ? path.win32 : path.posix;
+  const project = p.resolve(String(projectPath));
+  if (!existsSync(project)) return [];
+  const out = [];
+  const seenFiles = new Set();
+  let checked = 0;
+  for (const rel of subprojectCandidateDirs(project, p)) {
+    if (checked >= SUBPROJECT_SCAN_LIMIT) break;
+    const dir = p.join(project, ...rel.split('/'));
+    if (!existsSync(dir)) continue;
+    checked += 1;
+    for (const name of PROJECT_FILES) {
+      const file = pathJoin(dir, name, platform);
+      if (!existsSync(file)) continue;
+      const key = String(file).toLowerCase();
+      if (seenFiles.has(key)) continue;
+      seenFiles.add(key);
+      let data;
+      try { data = readDeclaredTools(file); } catch { continue; }
+      if (Object.keys(data.tools).length > 0 || data.unsupported.length > 0) {
+        out.push({ scope: 'subproject', path: file, tools: data.tools, unsupported: data.unsupported });
+      }
+    }
+  }
+  out.sort((a, b) => (String(a.path) < String(b.path) ? -1 : String(a.path) > String(b.path) ? 1 : 0));
   return out;
 }

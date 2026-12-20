@@ -19,6 +19,7 @@ import {
   fileExists,
   isUnderRoot,
   isWindowsPlatform,
+  isWindowsUnixScript,
   statOrLstat,
   loadToolsConfig,
   normalizePath,
@@ -77,22 +78,42 @@ function nameMatches(file, name, platform = process.platform) {
 function pathHits(name, env, platform) {
   const PATH = String(env.PATH ?? env.Path ?? '');
   const separator = isWindowsPlatform(platform) ? ';' : ':';
-  // 与 PS 的 Get-PathHits 一致：Windows 上连 .ps1 一起找（旧版本可能把 PowerShell 脚本登记为工具），
-  // 而 leafExtensions 是"可执行候选的扩展名"，两者口径不同。
-  const exts = isWindowsPlatform(platform) ? ['.exe', '.cmd', '.bat', '.ps1', ''] : [''];
   const seen = new Set();
   const out = [];
   for (const raw of PATH.split(separator)) {
     const dir = raw.trim().replace(/^"|"$/g, '').replace(/[\\/]+$/, '');
     if (!dir) continue;
-    for (const ext of exts) {
-      const file = pathJoin(dir, name + ext, platform);
-      if (!fileExists(file, platform)) continue;
-      const key = file.toLowerCase();
-      if (seen.has(key)) continue;
-      seen.add(key);
-      out.push(file);
+    if (isWindowsPlatform(platform)) {
+      // Windows 上同目录已有 .exe/.cmd/.bat 时，.ps1 与无后缀（Git Bash 用的）包装只是附庸，
+      // 不该被当成独立候选，否则它们永远无法在 Win32 下探测而卡在 unverified / skipped。
+      const nativeExts = ['.exe', '.cmd', '.bat'];
+      const native = nativeExts.map((ext) => pathJoin(dir, name + ext, platform)).filter((file) => fileExists(file, platform));
+      if (native.length) {
+        for (const file of native) {
+          const key = file.toLowerCase();
+          if (seen.has(key)) continue;
+          seen.add(key);
+          out.push(file);
+        }
+        continue;
+      }
+      for (const ext of ['.exe', '.cmd', '.bat', '.ps1', '']) {
+        const file = pathJoin(dir, name + ext, platform);
+        if (!fileExists(file, platform)) continue;
+        if (ext === '' && isWindowsUnixScript(file, platform)) continue;
+        const key = file.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push(file);
+      }
+      continue;
     }
+    const file = pathJoin(dir, name, platform);
+    if (!fileExists(file, platform)) continue;
+    const key = file.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(file);
   }
   return out;
 }

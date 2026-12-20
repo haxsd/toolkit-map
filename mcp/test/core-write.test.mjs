@@ -37,8 +37,10 @@ import { runScan, runSetup, runUpdate, runAdd, WRITE_ACTIONS } from '../../core/
 import { runDoctor, runStatus, runFind } from '../../core/readonly.mjs';
 import { MCP_CLIENTS, runQuickstart } from '../../core/quickstart.mjs';
 import { parseCliArgs } from '../../bin/toolkit-map.mjs';
+import { validate } from './schema-validator.mjs';
 
 const REPO_ROOT = path.resolve(fileURLToPath(new URL('../../', import.meta.url)));
+const RESULT_SCHEMA = JSON.parse(readFileSync(path.join(REPO_ROOT, 'schemas', 'result-v2.schema.json'), 'utf8').replace(/^\uFEFF/, ''));
 const CLI = path.join(REPO_ROOT, 'bin', 'toolkit-map.mjs');
 const MAP_SCRIPT = path.join(REPO_ROOT, 'scripts', 'map.ps1');
 const IS_WINDOWS = process.platform === 'win32';
@@ -789,6 +791,11 @@ test('find: compact 模式截断过多候选并将命中项置顶', async (t) =>
   assert.equal(compact.candidatesTruncated, true);
   assert.equal(compact.candidateCount, 7);
   assert.equal(compact.candidates[0].note, undefined);
+  assert.equal(compact.search, undefined);
+  assert.equal(compact.candidates[0].id, undefined);
+  assert.equal(compact.maintenance.policy, undefined);
+  assert.equal(typeof compact.maintenance.stale, 'boolean');
+  assert.deepEqual(validate(RESULT_SCHEMA, compact), []);
 });
 
 test('setup + doctor: WhatIf 预览、备份、标记校验与跨平台 CLI 规则块', async (t) => {
@@ -865,14 +872,15 @@ test('setup + doctor: WhatIf 预览、备份、标记校验与跨平台 CLI 规�
 });
 
 test('quickstart: WhatIf / all 客户端写入 / Codex TOML 子表替换 / 坏文件原子回绝', { timeout: 60000 }, async (t) => {
-  assert.deepEqual(MCP_CLIENTS, ['cursor', 'claude', 'codex', 'both', 'all']);
+  assert.deepEqual(MCP_CLIENTS, ['cursor', 'claude', 'codex', 'antigravity', 'both', 'all']);
   const dir = tempDir(t);
   const projectDir = path.join(dir, 'proj');
   mkdirSync(projectDir, { recursive: true });
   const codexFile = path.join(dir, 'codex', 'config.toml');
+  const agyFile = path.join(dir, 'antigravity', 'mcp_config.json');
   const mapFile = path.join(dir, 'map.json');
   const rulesFile = path.join(projectDir, 'AGENTS.md');
-  const env = isolatedEnv(dir, { TOOLKIT_MAP_CODEX_CONFIG: codexFile });
+  const env = isolatedEnv(dir, { TOOLKIT_MAP_CODEX_CONFIG: codexFile, TOOLKIT_MAP_ANTIGRAVITY_CONFIG: agyFile });
 
   // 预先登记当前运行的真实 node.exe（18+），避免测试触发全盘扫描。
   const addedNode = await runAdd({ tool: 'node', path: process.execPath, mapFile, prefer: true }, { env });
@@ -891,9 +899,10 @@ test('quickstart: WhatIf / all 客户端写入 / Codex TOML 子表替换 / 坏�
   assert.equal(plan.ok, true);
   assert.equal(plan.status, 'planned');
   assert.equal(plan.exitCode, 0);
-  assert.equal(plan.mcp.targets.length, 3);
+  assert.equal(plan.mcp.targets.length, 4);
   assert.equal(existsSync(rulesFile), false);
   assert.equal(existsSync(codexFile), false);
+  assert.equal(existsSync(agyFile), false);
 
   // 2. 在 Codex config.toml 放已有表、注释与旧子表，确认替换时保留他人节并消掉旧子表、且无 UTF-8 BOM。
   mkdirSync(path.dirname(codexFile), { recursive: true });
@@ -922,13 +931,19 @@ test('quickstart: WhatIf / all 客户端写入 / Codex TOML 子表替换 / 坏�
   }, { env, repoRoot: REPO_ROOT });
   assert.equal(okRun.ok, true, okRun.message);
   assert.equal(okRun.exitCode, 0);
-  assert.equal(okRun.mcp.written.length, 3);
+  assert.equal(okRun.mcp.written.length, 4);
 
   const cursorRaw = readFileSync(path.join(projectDir, '.cursor', 'mcp.json'));
   assert.notEqual(cursorRaw[0], 0xef, 'JSON MCP 配置不得写 UTF-8 BOM');
   const cursorCfg = JSON.parse(cursorRaw.toString('utf8'));
   assert.equal(cursorCfg.mcpServers['toolkit-map'].env.TOOLKIT_MAP_PROJECT, projectDir);
   assert.equal(cursorCfg.mcpServers['toolkit-map'].env.TOOLKIT_MAP_FILE, mapFile);
+
+  const agyRaw = readFileSync(agyFile);
+  assert.notEqual(agyRaw[0], 0xef, 'Antigravity MCP 配置不得写 UTF-8 BOM');
+  const agyCfg = JSON.parse(agyRaw.toString('utf8'));
+  assert.equal(agyCfg.mcpServers['toolkit-map'].env.TOOLKIT_MAP_PROJECT, projectDir);
+  assert.equal(agyCfg.mcpServers['toolkit-map'].env.TOOLKIT_MAP_FILE, mapFile);
 
   const codexBytes = readFileSync(codexFile);
   assert.notEqual(codexBytes[0], 0xef, 'Codex TOML 配置不得写 UTF-8 BOM');

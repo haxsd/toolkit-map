@@ -232,6 +232,19 @@ function readShebang(file) {
   }
 }
 
+// Windows 上给 Git Bash / WSL 用的无后缀脚本包装（npm、npx、docker、opencode 等）：
+// 它们不是 Win32 可执行格式，既不该被 PATH 发现当成候选，也不该被探测。
+// 同目录已有同名 .exe/.cmd/.bat 时通常还存在这些伴生包装文件。
+export function isWindowsUnixScript(file, platform = process.platform) {
+  if (!isWindowsPlatform(platform)) return false;
+  const target = String(file ?? '');
+  if (!target || path.win32.extname(target) !== '') return false;
+  if (readShebang(target)) return true;
+  const dir = path.win32.dirname(target);
+  const stem = path.win32.basename(target);
+  return ['.exe', '.cmd', '.bat'].some((ext) => fileExists(path.win32.join(dir, stem + ext), platform));
+}
+
 export function findPathCommand(name, env = process.env, platform = process.platform) {
   if (!name) return '';
   const PATH = String(env.PATH ?? env.Path ?? '');

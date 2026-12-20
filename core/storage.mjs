@@ -19,7 +19,7 @@ export class CoreError extends Error {
   }
 }
 
-const DEFAULT_MAX_AGE_HOURS = 24;
+const DEFAULT_MAX_AGE_HOURS = 168;
 const mapCache = new Map();
 
 export function getMapPath(options = {}, env = process.env, platform = process.platform) {

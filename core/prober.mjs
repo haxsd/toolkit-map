@@ -20,6 +20,7 @@ import {
   isShimPath,
   isStoreAlias,
   isWindowsPlatform,
+  isWindowsUnixScript,
   loadToolsConfig,
   normalizePath,
   statOrLstat
@@ -119,6 +120,7 @@ export function planProbe(exe, args = [], options = {}) {
   if (isStoreAlias(exe) || isEnvInternal(exe, platform)) return { skip: 'skipped' };
   const extension = path.extname(String(exe)).toLowerCase();
   if (extension === '.ps1') return { skip: 'unsupported_probe' };
+  if (extension === '' && isWindowsUnixScript(exe, platform)) return { skip: 'unsupported_probe' };
   if ((extension === '.cmd' || extension === '.bat') && !isWindowsPlatform(platform)) {
     // Unix 上 .cmd/.bat 本身不是可执行格式；必须在 % 模板检查之前拒绝，保持统一状态。
     return { skip: 'unsupported_probe' };

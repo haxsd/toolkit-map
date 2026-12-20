@@ -186,7 +186,12 @@ function formatHuman(res) {
       const icon = item.ok ? '✓' : '✗';
       const wanted = item.requirement?.version ? ` 要求 ${item.requirement.version}` : '';
       const actual = item.ok ? ` → ${item.version || '?'} ${item.path}` : ` — ${item.status}`;
-      lines.push(`    ${icon} ${item.tool || '（声明）'}${wanted}${actual}`);
+      let source = '';
+      if (item.requirement?.scope === 'subproject' && item.requirement?.source) {
+        const rel = path.relative(res.project || '', item.requirement.source) || item.requirement.source;
+        if (!rel.startsWith('..') && !path.isAbsolute(rel)) source = `（${rel.split(path.sep).join('/')}）`;
+      }
+      lines.push(`    ${icon} ${item.tool || '（声明）'}${wanted}${actual}${source}`);
     }
   }
   if (res.action === 'quickstart' && res.mcp?.enabled) {
@@ -218,7 +223,7 @@ const HELP_TEXT = [
   '  toolkit-map update     [工具] [--json]',
   '  toolkit-map add        <工具> --path <绝对路径> [--note <备注>] [--prefer] [--json]',
   '  toolkit-map setup      [--project <目录>] [--rules-file <路径>] [--no-auto-update] [--what-if] [--json]',
-  '  toolkit-map quickstart [--project <目录>] [--mcp [--mcp-client cursor|claude|codex|both|all] [--write-mcp]] [--what-if] [--json]',
+  '  toolkit-map quickstart [--project <目录>] [--mcp [--mcp-client cursor|claude|codex|antigravity|both|all] [--write-mcp]] [--what-if] [--json]',
   '',
   '通用：--map-file <路径>、--max-age-hours <n>、--allow-ide-host、--skip-scan',
   '参数也接受 PowerShell 风格：-Project、-Version、-Path、-MapFile、-Json …'

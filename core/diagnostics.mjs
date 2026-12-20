@@ -16,6 +16,8 @@ import {
   isShimPath,
   isStoreAlias,
   isWindowsPlatform,
+  isWindowsUnixScript,
+  isHostRuntimePath,
   normalizePath,
   statOrLstat
 } from './classifier.mjs';
@@ -62,11 +64,17 @@ function collectEntries(tools, platform) {
 function liveView(candidate, env, platform, pathDirs) {
   const view = { ...candidate };
   if (!candidate?.path) return view;
+  if (isHostRuntimePath(candidate.path)) view.source = 'ide-host';
   view.reachable = pathDirs.has(normalizePath(path.dirname(candidate.path), platform));
   const info = statOrLstat(candidate.path, platform);
   if (!info || info.isDirectory() || info.size === 0) {
     view.verification = 'unavailable';
     view.usable = false;
+    return view;
+  }
+  if (isWindowsPlatform(platform) && (path.extname(candidate.path).toLowerCase() === '.ps1' || isWindowsUnixScript(candidate.path, platform))) {
+    view.verification = 'skipped';
+    view.usable = null;
     return view;
   }
   if (isShimPath(candidate.path, env, platform) || isStoreAlias(candidate.path)) {

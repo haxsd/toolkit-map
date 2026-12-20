@@ -53,7 +53,7 @@ node bin/toolkit-map.mjs update node --json
 node bin/toolkit-map.mjs add node --path /path/to/node --json
 ```
 
-Both `quickstart.ps1 -McpClient` and `bin/toolkit-map.mjs quickstart --mcp-client` support `cursor` (default), `claude`, `codex`, `both` (Cursor + Claude), and `all` (all three).
+Both `quickstart.ps1 -McpClient` and `bin/toolkit-map.mjs quickstart --mcp-client` support `cursor` (default), `claude`, `codex`, `antigravity`, `both` (Cursor + Claude), and `all` (all four).
 
 Install from GitHub (Node 18+, zero runtime dependencies; not published to npmjs yet):
 

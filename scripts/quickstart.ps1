@@ -4,7 +4,7 @@ param(
     [string]$Project = (Get-Location).Path,
     [string]$RulesFile = '',
     [switch]$Mcp,
-    [ValidateSet('cursor', 'claude', 'codex', 'both', 'all')]
+    [ValidateSet('cursor', 'claude', 'codex', 'antigravity', 'both', 'all')]
     [string]$McpClient = 'cursor',
     [switch]$WriteMcp,
     [switch]$NoWindowLauncher,
@@ -390,6 +390,15 @@ function Get-McpTargets {
             name = 'Codex'
             path = $codexPath
             format = 'toml'
+        }
+    }
+    if ($McpClient -in @('antigravity', 'all')) {
+        # Antigravity 全局 MCP 配置：~/.gemini/config/mcp_config.json；TOOLKIT_MAP_ANTIGRAVITY_CONFIG 用于隔离测试。
+        $antigravityPath = if ($env:TOOLKIT_MAP_ANTIGRAVITY_CONFIG) { $env:TOOLKIT_MAP_ANTIGRAVITY_CONFIG } else { Join-Path (Join-Path (Join-Path $env:USERPROFILE '.gemini') 'config') 'mcp_config.json' }
+        $targets += [pscustomobject]@{
+            name = 'Antigravity'
+            path = $antigravityPath
+            format = 'json'
         }
     }
     return $targets
