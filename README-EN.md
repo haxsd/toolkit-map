@@ -2,7 +2,9 @@
 
 # toolkit-map
 
-**Let AI coding agents look up tools before they run them: discover local copies across platforms, match 21 declaration formats, isolate IDE/agent private runtimes, and return a verified absolute path.**
+**Before an agent types `node`, know which copy it will actually run — and whether that matches the project.**
+
+Discover local copies across platforms, match 21 declaration formats, and return a verified absolute path.
 
 [![CI](https://github.com/haxsd/toolkit-map/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/haxsd/toolkit-map/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/haxsd/toolkit-map)](https://github.com/haxsd/toolkit-map/releases/latest)
@@ -14,9 +16,23 @@ English · [简体中文](README.md) · [Quick start](#quick-start) · [Referenc
 
 </div>
 
-![How toolkit-map works: project requirements + installed copies → toolkit-map find → a verified absolute path](docs/assets/how-it-works.en.png)
+```bash
+npx github:haxsd/toolkit-map why node      # read-only, installs nothing; works for python / java / go … too
+```
+
+<p align="center"><img src="docs/assets/why-demo.svg" alt="toolkit-map why node: the first PATH hit, Homebrew node 18, does not satisfy the 22 required by .nvmrc; nvm's 22 is shadowed at PATH position 5; a one-line fix follows" width="720"></p>
+
+| Before | With toolkit-map |
+|---|---|
+| The agent runs `node -v`, sees 18, concludes "this machine only has Node 18", then downgrades code or fails installs | `why node`: the hit is Homebrew's 18, `.nvmrc` wants 22, nvm's 22 sits at PATH position 5, shadowed |
+| Bouncing between `which -a`, `echo $PATH` and `.nvmrc` | Resolution chain, shadowed copies, project requirement and a one-line fix on one screen |
+| Treating the first PATH hit as the only answer | `find` hands the agent the absolute path that satisfies the project |
+
+The terminal output of `why` is in Chinese (the CLI's only language); `--json` gives the same facts in a machine-readable form.
 
 ## The problem
+
+![How toolkit-map works: project requirements + installed copies → toolkit-map find → a verified absolute path](docs/assets/how-it-works.en.png)
 
 AI coding agents usually run `node`, `python` or `git` straight from `PATH`. That breaks when `PATH` points at Node 16 while the project requires Node 22, when several copies exist and the agent cannot tell which one to use, or when `node --version` only says who `PATH` resolves to, not which version the project requires.
 
@@ -45,6 +61,7 @@ Across Windows / macOS / Linux, you can also run the built-in zero-dependency No
 node bin/toolkit-map.mjs quickstart --project . --mcp --mcp-client cursor --write-mcp
 node bin/toolkit-map.mjs setup --project . --what-if --json
 node bin/toolkit-map.mjs status --json
+node bin/toolkit-map.mjs why node --project .
 node bin/toolkit-map.mjs find node --project . --compact --json
 node bin/toolkit-map.mjs check --project . --json
 node bin/toolkit-map.mjs doctor --project . --json

@@ -4,10 +4,12 @@
 //   toolkit-map find node --project . --json
 //   toolkit-map status --json
 //   toolkit-map scan --json
+//   toolkit-map why node          # 一屏看清 agent 敲 node 会跑到哪一份、为什么
 //
 // 参数同时接受 --kebab-case、--flag=value 与 PowerShell 风格的 -PascalCase，
 // 这样从 README 的 map.ps1 示例复制过来的命令不用改写也能跑。
 
+import { realpathSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -25,7 +27,7 @@ const SHORT_FLAGS = new Map([
   ['h', 'help'],
   ['v', 'version']
 ]);
-const ACTIONS = ['status', 'find', 'doctor', 'check', 'scan', 'update', 'add', 'setup', 'quickstart', 'help'];
+const ACTIONS = ['status', 'find', 'why', 'doctor', 'check', 'scan', 'update', 'add', 'setup', 'quickstart', 'help'];
 
 // -PascalCase / -camelCase → kebab-case。
 function normalizeFlag(name) {
@@ -116,7 +118,7 @@ export function parseCliArgs(argv = []) {
   if (raw.path !== undefined) options.path = raw.path;
 
   // find / update / add 的工具名既可以作位置参数，也可以显式 --tool。
-  const needsTool = ['find', 'update', 'add'].includes(action);
+  const needsTool = ['find', 'why', 'update', 'add'].includes(action);
   if (needsTool && rest.length) options.tool = rest[0];
   if (raw.tool !== undefined) options.tool = raw.tool;
   // `--version` 在 find 下是版本要求；没有子命令时才是打印版本号（已先记为 __showVersion）。
@@ -216,6 +218,7 @@ const HELP_TEXT = [
   '',
   '用法：',
   '  toolkit-map status     [--json]',
+  '  toolkit-map why        <工具> [--project <目录>] [--version <要求>] [--json]',
   '  toolkit-map find       <工具> [--project <目录>] [--version <要求>] [--compact] [--json]',
   '  toolkit-map doctor     [--project <目录>] [--rules-file <路径>] [--bundle] [--json]',
   '  toolkit-map check      [--project <目录>] [--compact] [--json]',
@@ -226,6 +229,8 @@ const HELP_TEXT = [
   '  toolkit-map quickstart [--project <目录>] [--mcp [--mcp-client cursor|claude|codex|antigravity|both|all] [--write-mcp]] [--what-if] [--json]',
   '',
   '通用：--map-file <路径>、--max-age-hours <n>、--allow-ide-host、--skip-scan',
+  'why 只读：按 PATH 顺位解释命中哪一份、为什么、与项目要求差在哪；会以 --version 探测候选，不写地图。',
+  '颜色：终端下自动着色，NO_COLOR=1 关闭，非终端输出纯文本。',
   '参数也接受 PowerShell 风格：-Project、-Version、-Path、-MapFile、-Json …'
 ].join('\n');
 
@@ -285,6 +290,13 @@ export async function runCli(argv = process.argv.slice(2), io = {}) {
   }
 
   const context = { env, platform, repoRoot: PRODUCT_ROOT };
+  if (parsed.action === 'why') {
+    const { runWhy, formatWhy, shouldColor } = await import('../core/why.mjs');
+    const result = await runWhy(parsed.options, context);
+    if (parsed.json) stdout.write(`${JSON.stringify(result)}\n`);
+    else stdout.write(`${formatWhy(result, { color: shouldColor(stdout, env), env, platform })}\n`);
+    return result.ok ? 0 : 1;
+  }
   const result = parsed.action === 'quickstart'
     ? await kernel.runQuickstart(parsed.options, context)
     : await kernel.runAction(parsed.action, parsed.options, context);
@@ -296,11 +308,21 @@ export async function runCli(argv = process.argv.slice(2), io = {}) {
 
 // 只在作为入口脚本执行时跑：被测试 import 时不应产生副作用。
 // Windows 上盘符 / 目录名大小写不固定（C: vs c:），比较前统一折叠。
+// npx / npm i -g 在 macOS / Linux 上经 node_modules/.bin 的符号链接启动：argv[1] 是链接本身，
+// 必须先解析真实路径再比较，否则整个 CLI 静默不执行、退出码还是 0。
+function realOrResolved(file) {
+  try {
+    return realpathSync(file);
+  } catch {
+    return path.resolve(file);
+  }
+}
+
 function isMain() {
   try {
     if (!process.argv[1]) return false;
-    const self = fileURLToPath(import.meta.url);
-    const invoked = path.resolve(process.argv[1]);
+    const self = realOrResolved(fileURLToPath(import.meta.url));
+    const invoked = realOrResolved(process.argv[1]);
     if (process.platform !== 'win32') return invoked === self;
     return invoked.toLowerCase() === path.resolve(self).toLowerCase();
   } catch {

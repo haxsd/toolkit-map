@@ -2,7 +2,9 @@
 
 # toolkit-map
 
-**让 AI 编程助手先查工具、再动手：跨平台发现本机已装副本，按 21 种项目声明选对版本，隔离宿主私有运行时，只返回可验证的绝对路径。**
+**agent 敲下 `node` 之前，先弄清它会跑到哪一份、对不对得上项目。**
+
+跨平台发现本机已装副本，按 21 种项目声明选对版本，只返回可验证的绝对路径。
 
 [![CI](https://github.com/haxsd/toolkit-map/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/haxsd/toolkit-map/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/haxsd/toolkit-map)](https://github.com/haxsd/toolkit-map/releases/latest)
@@ -14,9 +16,21 @@
 
 </div>
 
-![toolkit-map 的工作方式：项目要求 + 本机副本 → toolkit-map find → 可验证的绝对路径](docs/assets/how-it-works.zh.png)
+```bash
+npx github:haxsd/toolkit-map why node      # 只读，不装任何东西；python / java / go … 同理
+```
+
+<p align="center"><img src="docs/assets/why-demo.svg" alt="toolkit-map why node：PATH 第一个命中的 Homebrew node 18 不满足 .nvmrc 要求的 22，满足要求的 nvm 22 在 PATH 第 5 位被遮蔽，并给出一句话修复" width="720"></p>
+
+| 以前 | 用 toolkit-map |
+|---|---|
+| agent 跑 `node -v` 看到 18，就断定「本机只有 Node 18」，开始降级写法或装包报错 | `why node`：命中的是 Homebrew 的 18，`.nvmrc` 要 22，nvm 的 22 在 PATH 第 5 位被挡住 |
+| 在 `which -a`、`echo $PATH`、`.nvmrc` 之间来回翻 | 解析链、被遮蔽的副本、项目要求和一句话修复在同一屏 |
+| 把 PATH 第一个命中当成唯一答案 | `find` 直接给 agent 满足项目要求的绝对路径 |
 
 ## 解决的问题
+
+![toolkit-map 的工作方式：项目要求 + 本机副本 → toolkit-map find → 可验证的绝对路径](docs/assets/how-it-works.zh.png)
 
 AI 编程助手执行 `node`、`python`、`git` 时通常直接走 PATH：PATH 上是 Node 16，项目声明要求 Node 22；机器上装着多份副本，agent 不知道选哪个；`node --version` 只说明 PATH 解析到谁，不说明这个项目需要谁。
 
@@ -45,6 +59,7 @@ toolkit-map 在调用前回答三件事：
 node bin/toolkit-map.mjs quickstart --project . --mcp --mcp-client cursor --write-mcp
 node bin/toolkit-map.mjs setup --project . --what-if --json
 node bin/toolkit-map.mjs status --json
+node bin/toolkit-map.mjs why node --project .
 node bin/toolkit-map.mjs find node --project . --compact --json
 node bin/toolkit-map.mjs check --project . --json
 node bin/toolkit-map.mjs doctor --project . --json
