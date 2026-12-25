@@ -169,7 +169,7 @@ export function runStatus(options = {}, context = {}) {
 
 const UNSUPPORTED_ALTERNATIVE = 'declaration';
 
-function getRequirement(options, toolName, context) {
+export function getRequirement(options, toolName, context) {
   const { env, platform } = context;
   if (options.project) {
     const projectPath = isWindowsPlatform(platform) ? path.win32.resolve(String(options.project)) : path.posix.resolve(String(options.project));

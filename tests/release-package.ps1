@@ -124,6 +124,7 @@ try {
         'core\readonly.mjs',
         'core\write.mjs',
         'core\diagnostics.mjs',
+        'core\why.mjs',
         'bin\toolkit-map.mjs',
         'package.json',
         'templates\agent-tool-rules.md',

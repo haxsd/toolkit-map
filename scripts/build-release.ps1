@@ -45,7 +45,7 @@ try {
         # core/ 是 MCP 的零依赖只读内核（跨平台快路径）；bin/ 是同一内核的 CLI 入口。
         'core\version.mjs', 'core\classifier.mjs', 'core\declarations.mjs', 'core\storage.mjs',
         'core\discovery.mjs', 'core\readonly.mjs', 'core\prober.mjs', 'core\write.mjs', 'core\quickstart.mjs',
-        'core\diagnostics.mjs',
+        'core\diagnostics.mjs', 'core\why.mjs',
         'bin\toolkit-map.mjs',
         'schemas\result-v2.schema.json', 'schemas\map-v2.schema.json',
         'docs\contract.md', 'docs\mcp.md',

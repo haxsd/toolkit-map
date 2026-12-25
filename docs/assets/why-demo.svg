@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="707" height="448" viewBox="0 0 707 448" role="img" aria-label="toolkit-map why node 的终端输出：PATH 第一个命中的 Homebrew node 18 不满足 .nvmrc 要求的 22，满足要求的 nvm 22 被遮蔽，并给出一句话修复">
+<style>text{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Cascadia Mono","Liberation Mono","DejaVu Sans Mono",monospace;font-size:14px;white-space:pre}text.cjk{font-family:"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans Mono CJK SC","Noto Sans CJK SC",sans-serif}</style>
+<rect width="100%" height="100%" rx="10" fill="#0d1117"/>
+<rect x="0.5" y="0.5" width="706" height="447" rx="10" fill="none" stroke="#30363d"/>
+<circle cx="22" cy="20" r="6" fill="#ff5f57"/><circle cx="42" cy="20" r="6" fill="#febc2e"/><circle cx="62" cy="20" r="6" fill="#28c840"/>
+<text x="24.0" y="66" fill="#79c0ff" xml:space="preserve">~/code/my-app</text>
+<text x="133.2" y="66" fill="#7d8590" xml:space="preserve"> $ </text>
+<text x="158.4" y="66" fill="#c9d1d9" font-weight="700" xml:space="preserve">npx github:haxsd/toolkit-map why node</text>
+<text x="40.8" y="108" fill="#c9d1d9" font-weight="700" xml:space="preserve">node</text>
+<text x="91.2" y="108" fill="#ff7b72" font-weight="700" xml:space="preserve">✗ </text>
+<text x="108.0" y="108" fill="#ff7b72" font-weight="700" textLength="67.2" lengthAdjust="spacingAndGlyphs" class="cjk" xml:space="preserve">版本不符</text>
+<text x="40.8" y="129" fill="#7d8590" textLength="50.4" lengthAdjust="spacingAndGlyphs" class="cjk" xml:space="preserve">命中的</text>
+<text x="91.2" y="129" fill="#7d8590" xml:space="preserve"> 18.20.4 </text>
+<text x="166.8" y="129" fill="#7d8590" textLength="117.6" lengthAdjust="spacingAndGlyphs" class="cjk" xml:space="preserve">不满足项目要求</text>
+<text x="284.4" y="129" fill="#7d8590" xml:space="preserve"> 22</text>
+<text x="309.6" y="129" fill="#7d8590" textLength="16.8" lengthAdjust="spacingAndGlyphs" class="cjk" xml:space="preserve">（</text>
+<text x="326.4" y="129" fill="#7d8590" xml:space="preserve">.nvmrc</text>
+<text x="376.8" y="129" fill="#7d8590" textLength="33.6" lengthAdjust="spacingAndGlyphs" class="cjk" xml:space="preserve">）。</text>
+<text x="40.8" y="171" fill="#7d8590" textLength="33.6" lengthAdjust="spacingAndGlyphs" class="cjk" xml:space="preserve">命中</text>
+<text x="91.2" y="171" fill="#c9d1d9" xml:space="preserve">/opt/homebrew/bin/node</text>
+<text x="276.0" y="171" fill="#7d8590" xml:space="preserve">  ·  </text>
+<text x="318.0" y="171" fill="#c9d1d9" font-weight="700" xml:space="preserve">18.20.4</text>
+<text x="91.2" y="192" fill="#7d8590" xml:space="preserve">→ /opt/homebrew/Cellar/node@18/18.20.4/bin/node</text>
+<text x="40.8" y="213" fill="#7d8590" textLength="33.6" lengthAdjust="spacingAndGlyphs" class="cjk" xml:space="preserve">要求</text>
+<text x="91.2" y="213" fill="#c9d1d9" font-weight="700" xml:space="preserve">22</text>
+<text x="108.0" y="213" fill="#7d8590" xml:space="preserve">  ·  .nvmrc</text>
+<text x="40.8" y="255" fill="#c9d1d9" font-weight="700" textLength="50.4" lengthAdjust="spacingAndGlyphs" class="cjk" xml:space="preserve">解析链</text>
+<text x="108.0" y="255" fill="#7d8590" textLength="16.8" lengthAdjust="spacingAndGlyphs" class="cjk" xml:space="preserve">按</text>
+<text x="124.8" y="255" fill="#7d8590" xml:space="preserve"> PATH </text>
+<text x="175.2" y="255" fill="#7d8590" textLength="184.8" lengthAdjust="spacingAndGlyphs" class="cjk" xml:space="preserve">顺位，第一个命中的就是</text>
+<text x="360.0" y="255" fill="#7d8590" xml:space="preserve"> agent </text>
+<text x="418.8" y="255" fill="#7d8590" textLength="50.4" lengthAdjust="spacingAndGlyphs" class="cjk" xml:space="preserve">会用的</text>
+<text x="40.8" y="276" fill="#ff7b72" xml:space="preserve">●</text>
+<text x="57.6" y="276" fill="#7d8590" xml:space="preserve">#1</text>
+<text x="91.2" y="276" fill="#ff7b72" xml:space="preserve">18.20.4</text>
+<text x="158.4" y="276" fill="#ff7b72" xml:space="preserve">✗</text>
+<text x="166.8" y="276" fill="#c9d1d9" xml:space="preserve">  /opt/homebrew/bin/node  </text>
+<text x="385.2" y="276" fill="#ff7b72" xml:space="preserve">← </text>
+<text x="402.0" y="276" fill="#ff7b72" textLength="33.6" lengthAdjust="spacingAndGlyphs" class="cjk" xml:space="preserve">命中</text>
+<text x="24.0" y="297" fill="#c9d1d9" xml:space="preserve">  ○ </text>
+<text x="57.6" y="297" fill="#7d8590" xml:space="preserve">#5</text>
+<text x="91.2" y="297" fill="#56d364" xml:space="preserve">22.11.0</text>
+<text x="158.4" y="297" fill="#56d364" xml:space="preserve">✓</text>
+<text x="166.8" y="297" fill="#c9d1d9" xml:space="preserve">  ~/.nvm/versions/node/v22.11.0/bin/node  </text>
+<text x="519.6" y="297" fill="#7d8590" textLength="16.8" lengthAdjust="spacingAndGlyphs" class="cjk" xml:space="preserve">被</text>
+<text x="536.4" y="297" fill="#7d8590" xml:space="preserve"> #1 </text>
+<text x="570.0" y="297" fill="#7d8590" textLength="33.6" lengthAdjust="spacingAndGlyphs" class="cjk" xml:space="preserve">遮蔽</text>
+<text x="40.8" y="339" fill="#c9d1d9" font-weight="700" textLength="33.6" lengthAdjust="spacingAndGlyphs" class="cjk" xml:space="preserve">不在</text>
+<text x="74.4" y="339" fill="#c9d1d9" font-weight="700" xml:space="preserve"> PATH </text>
+<text x="124.8" y="339" fill="#c9d1d9" font-weight="700" textLength="16.8" lengthAdjust="spacingAndGlyphs" class="cjk" xml:space="preserve">上</text>
+<text x="158.4" y="339" fill="#7d8590" textLength="50.4" lengthAdjust="spacingAndGlyphs" class="cjk" xml:space="preserve">直接敲</text>
+<text x="208.8" y="339" fill="#7d8590" xml:space="preserve"> node </text>
+<text x="259.2" y="339" fill="#7d8590" textLength="84.0" lengthAdjust="spacingAndGlyphs" class="cjk" xml:space="preserve">轮不到它们</text>
+<text x="40.8" y="360" fill="#7d8590" xml:space="preserve">·</text>
+<text x="91.2" y="360" fill="#ff7b72" xml:space="preserve">20.18.0</text>
+<text x="158.4" y="360" fill="#ff7b72" xml:space="preserve">✗</text>
+<text x="166.8" y="360" fill="#c9d1d9" xml:space="preserve">  ~/.local/share/mise/installs/node/20.18.0/bin/node  </text>
+<text x="620.4" y="360" fill="#7d8590" textLength="50.4" lengthAdjust="spacingAndGlyphs" class="cjk" xml:space="preserve">管理器</text>
+<text x="40.8" y="402" fill="#79c0ff" font-weight="700" textLength="33.6" lengthAdjust="spacingAndGlyphs" class="cjk" xml:space="preserve">修复</text>
+<text x="91.2" y="402" fill="#c9d1d9" textLength="84.0" lengthAdjust="spacingAndGlyphs" class="cjk" xml:space="preserve">满足要求的</text>
+<text x="175.2" y="402" fill="#c9d1d9" xml:space="preserve"> 22.11.0 </text>
+<text x="250.8" y="402" fill="#c9d1d9" textLength="16.8" lengthAdjust="spacingAndGlyphs" class="cjk" xml:space="preserve">在</text>
+<text x="267.6" y="402" fill="#c9d1d9" xml:space="preserve"> PATH </text>
+<text x="318.0" y="402" fill="#c9d1d9" textLength="16.8" lengthAdjust="spacingAndGlyphs" class="cjk" xml:space="preserve">第</text>
+<text x="334.8" y="402" fill="#c9d1d9" xml:space="preserve"> 5 </text>
+<text x="360.0" y="402" fill="#c9d1d9" textLength="67.2" lengthAdjust="spacingAndGlyphs" class="cjk" xml:space="preserve">位，被第</text>
+<text x="427.2" y="402" fill="#c9d1d9" xml:space="preserve"> 1 </text>
+<text x="452.4" y="402" fill="#c9d1d9" textLength="67.2" lengthAdjust="spacingAndGlyphs" class="cjk" xml:space="preserve">位遮蔽；</text>
+<text x="91.2" y="423" fill="#c9d1d9" textLength="134.4" lengthAdjust="spacingAndGlyphs" class="cjk" xml:space="preserve">调用时用绝对路径</text>
+<text x="225.6" y="423" fill="#c9d1d9" xml:space="preserve"> ~/.nvm/versions/node/v22.11.0/bin/node</text>
+<text x="553.2" y="423" fill="#c9d1d9" textLength="16.8" lengthAdjust="spacingAndGlyphs" class="cjk" xml:space="preserve">。</text>
+</svg>

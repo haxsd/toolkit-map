@@ -155,7 +155,7 @@ agent 只在 `autoAllowed:true` 时自动执行对应动作（默认只有定向
 
 ## MCP 适配器与跨平台 CLI
 
-`mcp/server.mjs` 是零依赖的 Node 18+ stdio 适配器，提供三个严格只读的查询工具（另有三个默认预览的维护工具，见下）以及只读 Resource `toolkit://map/summary`。只读查询、`toolkit://map/summary` 与非 Windows 写动作默认走 `core/` 原生内核（不启动 PowerShell）；Windows 写动作默认走 `scripts/map.ps1 -Json`，可通过 `TOOLKIT_MAP_BACKEND=auto|core|powershell` 切换。同一套内核还通过 `bin/toolkit-map.mjs` 暴露跨平台 CLI（`node bin/toolkit-map.mjs quickstart|setup|status|find|doctor|scan|update|add --json`）：
+`mcp/server.mjs` 是零依赖的 Node 18+ stdio 适配器，提供三个严格只读的查询工具（另有三个默认预览的维护工具，见下）以及只读 Resource `toolkit://map/summary`。只读查询、`toolkit://map/summary` 与非 Windows 写动作默认走 `core/` 原生内核（不启动 PowerShell）；Windows 写动作默认走 `scripts/map.ps1 -Json`，可通过 `TOOLKIT_MAP_BACKEND=auto|core|powershell` 切换。同一套内核还通过 `bin/toolkit-map.mjs` 暴露跨平台 CLI（`node bin/toolkit-map.mjs quickstart|setup|status|find|why|check|doctor|scan|update|add --json`）：
 
 | 工具 | 对应动作 | 说明 |
 |---|---|---|
@@ -178,6 +178,19 @@ MCP 还提供显式维护工具（默认只预览，`confirm:true` 才请求执�
 `confirm:true` 只是执行请求，不能证明操作者是人或已获用户授权；客户端必须向用户确认。执行 `scan` / `update` / `add` 会为取版本探测本机候选程序，必须取得明确授权。维护工具不安装工具、不改 PATH。详见 [MCP 维护工具](mcp.md#维护工具)。
 
 协议同时支持旧会话 `initialize`（2024-11-05 至 2025-11-25）与新会话 `2026-07-28` 的 `server/discover`；stdio 每行一个 JSON-RPC 消息，stdout 不输出日志。配置位置、环境变量与排查见 [MCP 接入](mcp.md)。
+
+### `why`：一屏解释命令解析链
+
+`toolkit-map why <工具> [--project <目录>] [--version <要求>] [--json]` 回答“agent 直接敲这个命令会跑到哪一份、为什么、和项目要求差在哪”，是给人看的诊断视图，不参与 `find` 的选路：
+
+- **解析链**：按 PATH 顺位列出每个命中（`pathIndex` 是 PATH 里的原始位置），第一个就是会被执行的；符号链接给出真实目标，指向同一文件的重复条目标 `sameAs`；
+- **被遮蔽与不在 PATH 上的副本**：来自与 `find` 相同的发现范围，以及地图里已登记的副本；
+- **项目要求**：与 `find` / `check` 同一套声明解析，`--version` 可显式覆盖；声明看不懂时照样给出解析链，状态为 `requirement_unsupported`；
+- **一句话修复**：`fix` 字段，只给只读建议（用绝对路径、改用 PATH 上已有的别名、先安装），不替你改 PATH 或安装。
+
+版本优先取地图里仍由磁盘背书的记录；否则按与 `scan` 相同的护栏执行一次版本探测（最多 12 个，shim、商店别名与环境内部副本不执行）。这一点与 `find`“不执行新候选”不同，所以 `why` 只在 CLI 提供、不进 MCP。不写地图、不改 PATH。
+
+`verdict` 取值：`match`、`undeclared`、`shim`、`unknown`（退出码 0）；`mismatch`、`not_on_path`、`not_found`、`stub`、`broken`、`requirement_unsupported`（退出码 1）。`status` 沿用既有枚举（`ok` / `version_mismatch` / `not_found` / `no_usable_candidate` / `requirement_unsupported`）。终端下自动着色，`NO_COLOR` 关闭、`FORCE_COLOR` 强制，非终端输出纯文本。
 
 ## 地图存储 v2
 

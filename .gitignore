@@ -20,3 +20,6 @@ node_modules/
 # 它会退化成相对路径，在当前目录下建出 Microsoft/Windows/PowerShell/ 这棵树。
 # 这属于测试残留，不该进仓库。
 Microsoft/Windows/PowerShell/
+
+# why 演示图的本地渲染预览（不入库）
+.tmp-demo-preview.png
