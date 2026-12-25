@@ -1,5 +1,16 @@
 # 更新记录
 
+## v2.6.0 — `why` 一屏解释命令解析链，修复 npx 启动静默退出
+
+- **新增 `why <工具>`（仅 CLI）**：按 PATH 顺位列出全部命中、被遮蔽与不在 PATH 上的副本，对照项目声明给出 `verdict` 与一句话只读修复 `fix`；支持 `--project`、`--version`、`--json`，终端着色，`NO_COLOR` / 非终端降级为纯文本。不写地图、不改 PATH、不进 MCP。
+- **修复 npx / 全局安装静默退出**：macOS / Linux 上经 `node_modules/.bin` 符号链接启动时，入口判断未解析真实路径，CLI 不输出任何内容且退出码为 0；现在先解析真实路径，并补回归测试。
+- **子项目声明进入 `check`**：有界只读发现 `apps/*`、`crates/*` 等子目录声明；与根目录不同的约束单独成项并标来源。
+- **Windows 脚本包装过滤**：同目录已有 `.exe` / `.cmd` / `.bat` 时，`.ps1` 与无后缀的 Git Bash 包装不再登记为独立候选。
+- **地图默认过期时长 24 小时 → 7 天**（`maxMapAgeHours` 默认 168）。
+- **`find --compact` 精简维护字段**；quickstart 新增 `--mcp-client antigravity`，`all` 写入四个客户端。
+- **README 首屏重写**：以 `why` 为入口，附终端演示图 `docs/assets/why-demo.svg` 与前后对比表。
+- 地图与 JSON 结果仍使用 schema v2，状态枚举未变。
+
 ## v2.5.0 — 项目预检 `check`、跨平台诊断告警、21 种声明与 npm 分发
 
 - **项目预检一次到位（`check` / `toolkit_project_check`）**：新增只读动作 `check`，一次读盘把项目声明的每个工具跑一遍，返回 `summary`（`total` / `ok` / `failed` / `mismatch` / `missing` / `unsupported`）、逐工具 `items`（要求、实际版本、绝对路径、`verification`、失败原因）与 `maintenance`（是否需维护、哪些工具可走定向 `update`）。全部满足返回 `status: ok`，否则 `attention_required`；不降级、不安装、不改 PATH。MCP 新增 `toolkit_project_check`（第 7 个工具），CLI 新增 `toolkit-map check`，`--compact` 可省去逐项 `hint` 与 `pathDefault`。

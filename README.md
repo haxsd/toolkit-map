@@ -73,9 +73,9 @@ node bin/toolkit-map.mjs add node --path /path/to/node --json
 从 GitHub 安装（需要 Node 18+，零第三方依赖；暂未发布到 npmjs）：
 
 ```bash
-npx github:haxsd/toolkit-map#v2.5.0 check --project . --json   # 项目预检，不改任何东西
-npx github:haxsd/toolkit-map#v2.5.0 find node --project . --json
-npm i -g github:haxsd/toolkit-map#v2.5.0                       # 全局安装 toolkit-map 与 toolkit-map-mcp
+npx github:haxsd/toolkit-map#v2.6.0 check --project . --json   # 项目预检，不改任何东西
+npx github:haxsd/toolkit-map#v2.6.0 find node --project . --json
+npm i -g github:haxsd/toolkit-map#v2.6.0                       # 全局安装 toolkit-map 与 toolkit-map-mcp
 ```
 
 一次完成下载、项目接入并写入项目级 MCP 配置：
@@ -83,7 +83,7 @@ npm i -g github:haxsd/toolkit-map#v2.5.0                       # 全局安装 to
 ```powershell
 $project = (Get-Location).Path
 $d = Join-Path $env:USERPROFILE 'Projects\toolkit-map'
-git clone --branch v2.5.0 --depth 1 https://github.com/haxsd/toolkit-map $d
+git clone --branch v2.6.0 --depth 1 https://github.com/haxsd/toolkit-map $d
 if ($LASTEXITCODE -ne 0) { throw '下载未完成。已有安装请按升级指南处理，不要覆盖。' }
 $ps = (Get-Process -Id $PID).Path
 & $ps -NoProfile -ExecutionPolicy Bypass -File "$d\scripts\quickstart.ps1" -Project $project -Mcp -WriteMcp
@@ -96,7 +96,7 @@ $ps = (Get-Process -Id $PID).Path
 ```powershell
 $project = (Get-Location).Path
 $installDir = Join-Path $env:USERPROFILE 'Projects\toolkit-map'
-git clone --branch v2.5.0 --depth 1 https://github.com/haxsd/toolkit-map $installDir
+git clone --branch v2.6.0 --depth 1 https://github.com/haxsd/toolkit-map $installDir
 $map = Join-Path $installDir 'scripts\map.ps1'
 $ps = (Get-Process -Id $PID).Path
 function toolkit { & $ps -NoProfile -ExecutionPolicy Bypass -File $map @args }
@@ -118,7 +118,7 @@ toolkit find git -Project $project              # 只读查询
 
 ## 文档
 
-[参考手册](docs/reference.md) · [契约冻结](docs/contract.md) · [MCP 接入](docs/mcp.md) · [2 分钟演示](docs/demo.md) · [agent 接入](docs/agent-integration.md) · [平台说明](docs/platform-notes.md) · [v2.5.0 发布说明](docs/releases/v2.5.0.md) · [存储与大工具安装](docs/storage.md) · [故障排查](docs/troubleshooting.md) · [撤销与卸载](docs/uninstall.md) · [开发与贡献](docs/development.md) · [安全策略](docs/security-policy.md) · [更新记录](CHANGELOG.md)
+[参考手册](docs/reference.md) · [契约冻结](docs/contract.md) · [MCP 接入](docs/mcp.md) · [2 分钟演示](docs/demo.md) · [agent 接入](docs/agent-integration.md) · [平台说明](docs/platform-notes.md) · [v2.6.0 发布说明](docs/releases/v2.6.0.md) · [存储与大工具安装](docs/storage.md) · [故障排查](docs/troubleshooting.md) · [撤销与卸载](docs/uninstall.md) · [开发与贡献](docs/development.md) · [安全策略](docs/security-policy.md) · [更新记录](CHANGELOG.md)
 
 ## 常见问题
 

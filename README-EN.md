@@ -75,9 +75,9 @@ Both `quickstart.ps1 -McpClient` and `bin/toolkit-map.mjs quickstart --mcp-clien
 Install from GitHub (Node 18+, zero runtime dependencies; not published to npmjs yet):
 
 ```bash
-npx github:haxsd/toolkit-map#v2.5.0 check --project . --json   # read-only project precheck
-npx github:haxsd/toolkit-map#v2.5.0 find node --project . --json
-npm i -g github:haxsd/toolkit-map#v2.5.0                       # installs toolkit-map and toolkit-map-mcp
+npx github:haxsd/toolkit-map#v2.6.0 check --project . --json   # read-only project precheck
+npx github:haxsd/toolkit-map#v2.6.0 find node --project . --json
+npm i -g github:haxsd/toolkit-map#v2.6.0                       # installs toolkit-map and toolkit-map-mcp
 ```
 
 One paste to download, wire the project and write the project-level MCP config:
@@ -85,7 +85,7 @@ One paste to download, wire the project and write the project-level MCP config:
 ```powershell
 $project = (Get-Location).Path
 $d = Join-Path $env:USERPROFILE 'Projects\toolkit-map'
-git clone --branch v2.5.0 --depth 1 https://github.com/haxsd/toolkit-map $d
+git clone --branch v2.6.0 --depth 1 https://github.com/haxsd/toolkit-map $d
 if ($LASTEXITCODE -ne 0) { throw 'Download failed. For an existing install, follow the upgrade steps instead of overwriting it.' }
 $ps = (Get-Process -Id $PID).Path
 & $ps -NoProfile -ExecutionPolicy Bypass -File "$d\scripts\quickstart.ps1" -Project $project -Mcp -WriteMcp
@@ -98,7 +98,7 @@ Or do the same steps manually:
 ```powershell
 $project = (Get-Location).Path
 $installDir = Join-Path $env:USERPROFILE 'Projects\toolkit-map'
-git clone --branch v2.5.0 --depth 1 https://github.com/haxsd/toolkit-map $installDir
+git clone --branch v2.6.0 --depth 1 https://github.com/haxsd/toolkit-map $installDir
 $map = Join-Path $installDir 'scripts\map.ps1'
 $ps = (Get-Process -Id $PID).Path
 function toolkit { & $ps -NoProfile -ExecutionPolicy Bypass -File $map @args }
@@ -120,7 +120,7 @@ Existing installs: [upgrade steps](docs/agent-integration.md#升级与刷新规�
 
 ## Docs
 
-[Reference](docs/reference.md) · [Contract](docs/contract.md) · [MCP access](docs/mcp.md) · [2-minute demo](docs/demo.md) · [Agent integration](docs/agent-integration.md) · [Platform notes](docs/platform-notes.md) · [v2.5.0 release notes](docs/releases/v2.5.0.md) · [Storage](docs/storage.md) · [Troubleshooting](docs/troubleshooting.md) · [Uninstall](docs/uninstall.md) · [Development and contributing](docs/development.md) · [Security](docs/security-policy.md) · [Changelog](CHANGELOG.md)
+[Reference](docs/reference.md) · [Contract](docs/contract.md) · [MCP access](docs/mcp.md) · [2-minute demo](docs/demo.md) · [Agent integration](docs/agent-integration.md) · [Platform notes](docs/platform-notes.md) · [v2.6.0 release notes](docs/releases/v2.6.0.md) · [Storage](docs/storage.md) · [Troubleshooting](docs/troubleshooting.md) · [Uninstall](docs/uninstall.md) · [Development and contributing](docs/development.md) · [Security](docs/security-policy.md) · [Changelog](CHANGELOG.md)
 
 ## FAQ
 

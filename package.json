@@ -1,6 +1,6 @@
 {
   "name": "toolkit-map",
-  "version": "2.5.0",
+  "version": "2.6.0",
   "description": "Cross-platform local toolchain discovery and version selection for AI coding agents: verified absolute paths, project declaration matching, read-only lookups, zero runtime dependencies.",
   "type": "module",
   "license": "MIT",
